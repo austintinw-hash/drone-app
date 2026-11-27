@@ -24,3 +24,7 @@ logs/
 .idea/
 Thumbs.db
 desktop.ini
+
+# the training photos and their rotated copies (hundreds of MB, rebuild with tools/fetch_pictures.py and tools/augment_pictures.py)
+pictures/
+pictures-rotated.zip

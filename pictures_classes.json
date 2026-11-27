@@ -1,0 +1,114 @@
+{
+  "note": "One entry per Teachable Machine class. 'name' is the folder name and the label the lens shows. 'categories' are Wikimedia Commons categories (curated by volunteers, so they are the best evidence); 'searches' are free-text fallbacks used when the categories are not enough. 'expected' is a regex that must appear in the Commons categories a photo is filed under, or the photo is refused; 'avoid' is a regex that must NOT appear in its filename. 'reject_living' is for a catch-all class such as Other: it refuses photos of plants and animals. This list is the common wildlife and native trees of Redmond, Washington.",
+  "classes": [
+    {
+      "name": "American crow",
+      "categories": [
+        "Corvus brachyrhynchos"
+      ],
+      "searches": [
+        "American crow bird"
+      ],
+      "expected": "corvus brachyrhynchos|american crow",
+      "avoid": "raven|rook\b|magpie"
+    },
+    {
+      "name": "Mallard",
+      "categories": [
+        "Anas platyrhynchos"
+      ],
+      "searches": [
+        "mallard duck"
+      ],
+      "expected": "anas platyrhynchos|mallard",
+      "avoid": "goose|gosling|swan|egret"
+    },
+    {
+      "name": "Great blue heron",
+      "categories": [
+        "Ardea herodias"
+      ],
+      "searches": [
+        "great blue heron"
+      ],
+      "expected": "ardea herodias|great blue heron",
+      "avoid": "egret|statue|sculpture"
+    },
+    {
+      "name": "Anna's hummingbird",
+      "categories": [
+        "Calypte anna"
+      ],
+      "searches": [
+        "Anna's hummingbird"
+      ],
+      "expected": "calypte anna|anna.s hummingbird"
+    },
+    {
+      "name": "Black-capped chickadee",
+      "categories": [
+        "Poecile atricapillus"
+      ],
+      "searches": [
+        "black-capped chickadee"
+      ],
+      "expected": "poecile atricapillus|black-capped chickadee",
+      "avoid": "carolina chickadee|chestnut-backed|boreal chickadee"
+    },
+    {
+      "name": "Eastern gray squirrel",
+      "categories": [
+        "Sciurus carolinensis"
+      ],
+      "searches": [
+        "eastern gray squirrel"
+      ],
+      "expected": "sciurus carolinensis|eastern gray squirrel|sciurus",
+      "avoid": "hawk|owl|eagle|falcon|fox|snake|coyote|cat\b"
+    },
+    {
+      "name": "Bigleaf maple",
+      "categories": [
+        "Acer macrophyllum"
+      ],
+      "searches": [
+        "bigleaf maple"
+      ],
+      "expected": "acer macrophyllum|bigleaf maple",
+      "avoid": "sycamore|norway maple|japanese maple|field maple|silver maple"
+    },
+    {
+      "name": "Douglas fir",
+      "categories": [
+        "Pseudotsuga menziesii"
+      ],
+      "searches": [
+        "Douglas fir tree",
+        "Pseudotsuga menziesii",
+        "douglas fir forest",
+        "douglas fir bark"
+      ],
+      "expected": "pseudotsuga menziesii|douglas",
+      "avoid": "dogwood|maple|oak\\b|birch|sequoia|hemlock|christmas tree lot"
+    },
+    {
+      "name": "Other",
+      "categories": [],
+      "searches": [
+        "park bench",
+        "parked car street",
+        "brick wall",
+        "traffic cone",
+        "wooden table",
+        "coffee mug",
+        "backpack",
+        "bicycle parked",
+        "street sign",
+        "laptop computer",
+        "plastic bottle",
+        "shopping cart"
+      ],
+      "reject_living": true
+    }
+  ]
+}

@@ -45,6 +45,7 @@ SCRIPTS: dict[str, bool] = {
     "tools/test_lens.py": True,
     "tools/make_release.py": True,
     "tools/fetch_pictures.py": True,
+    "tools/augment_pictures.py": True,
     "tools/sitl_check.py": False,       # takes only an address; would start flying
     "tools/sitl_flight_test.py": True,
     "sitl/router.py": False,            # fixed ports, no arguments

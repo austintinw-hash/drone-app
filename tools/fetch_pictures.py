@@ -14,6 +14,7 @@ still credit the photographers.
     python tools/fetch_pictures.py --only Squirrel  # just top one class up
     python tools/fetch_pictures.py --zip            # also make pictures.zip
     python tools/fetch_pictures.py --clean          # forget the old list first
+    python tools/fetch_pictures.py --classes mine.json  # a different class list
 
 What it produces::
 
@@ -32,6 +33,11 @@ A picture is only kept if it looks like a photograph of the whole thing:
     "drawing" or "nest" - those are the usual rubbish that floods a search;
   * the download really is a JPEG (checked from the bytes, not the name);
   * the same photo is not already used by another class.
+
+The classes themselves live in `pictures_classes.json`: one entry per folder
+with its name, the Commons categories and searches to use, and the patterns
+that refuse the wrong subject. A model about other species means editing that
+file - or passing `--classes other.json` - and not this script.
 
 Only the *thumbnail* is downloaded (iiurlwidth), sized by Commons' own
 resizer, so no image library is needed here and the zip stays small enough to
@@ -53,7 +59,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from picture_rules import category_verdict, title_conflict, title_verdict
+from picture_rules import Rules, category_verdict, title_conflict, title_verdict
 
 ROOT = Path(__file__).resolve().parents[1]
 PICTURES = ROOT / "pictures"
@@ -104,88 +110,89 @@ class ClassSpec:
     categories: list[str] = field(default_factory=list)
     # Free-text searches, used when the categories are not enough.
     searches: list[str] = field(default_factory=list)
+    # What a photo of this class is filed under on Commons, as a regex (see
+    # picture_rules.py). Empty means "no opinion", which accepts more photos.
+    expected: str = ""
+    # A regex that must not appear in a candidate's filename.
+    avoid: str = ""
+    # True for a catch-all class ("Other"): refuse photos of living things.
+    reject_living: bool = False
 
 
-# The classes the app can tell apart once this model is trained.
-# Plain names only: they become the labels shown on the phone.
-CLASSES: list[ClassSpec] = [
-    ClassSpec(
-        "American robin",
-        categories=["Turdus migratorius"],
-        searches=["American robin bird"],
-    ),
-    ClassSpec(
-        "Northern cardinal",
-        categories=["Cardinalis cardinalis"],
-        searches=["Northern cardinal bird"],
-    ),
-    ClassSpec(
-        "Blue jay",
-        categories=["Cyanocitta cristata"],
-        searches=["Blue jay bird"],
-    ),
-    ClassSpec(
-        "Mourning dove",
-        categories=["Zenaida macroura"],
-        searches=["Mourning dove bird"],
-    ),
-    ClassSpec(
-        "Dandelion",
-        categories=["Taraxacum officinale", "Taraxacum"],
-        searches=["dandelion flower"],
-    ),
-    ClassSpec(
-        "Daisy",
-        categories=["Bellis perennis"],
-        searches=["daisy flower close up"],
-    ),
-    ClassSpec(
-        "Sunflower",
-        categories=["Helianthus annuus"],
-        searches=["sunflower flower"],
-    ),
-    ClassSpec(
-        "Rose",
-        categories=["Rosa", "Rosa (cultivars)"],
-        searches=["rose flower"],
-    ),
-    ClassSpec(
-        "Maple tree",
-        categories=["Acer", "Acer platanoides"],
-        searches=["maple tree", "maple leaves"],
-    ),
-    ClassSpec(
-        "Squirrel",
-        categories=["Sciurus carolinensis", "Sciurus vulgaris"],
-        searches=["squirrel"],
-    ),
-    ClassSpec(
-        "Human",
-        categories=["People standing", "People walking"],
-        searches=["person standing outdoors", "people walking street"],
-    ),
-    ClassSpec(
-        # Everything that is not a plant or an animal: the "nothing to see
-        # here" class, so the lens can say "that's a chair" instead of
-        # confidently calling a chair a rose.
-        "Other",
-        categories=[],
-        searches=[
-            "park bench",
-            "parked car street",
-            "brick wall",
-            "traffic cone",
-            "wooden table",
-            "coffee mug",
-            "backpack",
-            "bicycle parked",
-            "street sign",
-            "laptop computer",
-            "plastic bottle",
-            "shopping cart",
-        ],
-    ),
-]
+# The class list is data, not code: giving the app a different Teachable Machine
+# means editing pictures_classes.json, not this script.
+CLASSES_FILE = ROOT / "pictures_classes.json"
+
+
+def _strings(value: object) -> list[str]:
+    """A JSON list of strings, with blanks and non-strings dropped."""
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def load_specs(path: Path) -> list[ClassSpec]:
+    """Read the class list: folder name, categories, searches, what to refuse."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        raise SystemExit(
+            f"No class list at {path}. It ships with the project as "
+            "pictures_classes.json - restore it, or pass --classes another-file.json."
+        )
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"{path.name} is not valid JSON: {exc}")
+
+    entries = data.get("classes") if isinstance(data, dict) else data
+    if not isinstance(entries, list) or not entries:
+        raise SystemExit(
+            f'{path.name} needs a "classes" list with at least one class in it.'
+        )
+
+    specs: list[ClassSpec] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise SystemExit(
+                f'{path.name}: every class needs to be an object with a "name".'
+            )
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            raise SystemExit(f'{path.name}: a class has no "name".')
+        specs.append(
+            ClassSpec(
+                name=name,
+                categories=_strings(entry.get("categories")),
+                searches=_strings(entry.get("searches")),
+                expected=str(entry.get("expected") or "").strip(),
+                avoid=str(entry.get("avoid") or "").strip(),
+                reject_living=bool(entry.get("reject_living")),
+            )
+        )
+
+    seen: set[str] = set()
+    for spec in specs:
+        key = spec.name.casefold()
+        if key in seen:
+            raise SystemExit(
+                f'{path.name}: "{spec.name}" appears twice; each class needs its '
+                "own folder name."
+            )
+        seen.add(key)
+    return specs
+
+
+def rules_for(specs: list[ClassSpec]) -> Rules:
+    """The photo rules for exactly these classes.
+
+    A class the list gives no 'expected' or 'avoid' for falls back to the built-in
+    patterns in picture_rules.py, so the original set stays as strict as it was.
+    """
+    return Rules(
+        expected={spec.name: spec.expected for spec in specs if spec.expected},
+        avoid={spec.name: spec.avoid for spec in specs if spec.avoid},
+        reject_living=frozenset(spec.name for spec in specs if spec.reject_living),
+    )
+
 
 # Files older than this are dropped from a class when it is larger than asked
 # for, so re-running with a smaller --per-class still behaves.
@@ -568,7 +575,9 @@ def fetch_categories_for(titles: list[str]) -> dict[str, list[str]] | None:
     return found
 
 
-def agree_with_class(spec: ClassSpec, jobs: list[dict]) -> list[dict] | None:
+def agree_with_class(
+    spec: ClassSpec, jobs: list[dict], rules: Rules | None = None
+) -> list[dict] | None:
     """Keep only the candidates whose Commons filing agrees with the class.
 
     This is the difference between a squirrel folder and a squirrel folder that
@@ -582,8 +591,8 @@ def agree_with_class(spec: ClassSpec, jobs: list[dict]) -> list[dict] | None:
         return None  # unverified photos are worse than a shorter class
     kept: list[dict] = []
     for job in jobs:
-        verdict = category_verdict(spec.name, categories.get(job["title"], []))
-        verdict = verdict or title_conflict(spec.name, job["title"])
+        verdict = category_verdict(spec.name, categories.get(job["title"], []), rules)
+        verdict = verdict or title_conflict(spec.name, job["title"], rules)
         if verdict is None:
             kept.append(job)
         else:
@@ -602,7 +611,12 @@ def download(job: dict) -> tuple[dict, bytes | None]:
     return job, data
 
 
-def build(specs: list[ClassSpec], per_class: int, clean: bool) -> None:
+def build(
+    specs: list[ClassSpec],
+    per_class: int,
+    clean: bool,
+    rules: Rules | None = None,
+) -> None:
     manifest = load_manifest() if not clean else {"classes": {}}
     seen = have_titles(manifest)
 
@@ -636,7 +650,7 @@ def build(specs: list[ClassSpec], per_class: int, clean: bool) -> None:
         jobs: list[dict] = []
         for page in candidates:
             job = usable(page)
-            if job is None or job["title"] in seen or title_conflict(spec.name, job["title"]):
+            if job is None or job["title"] in seen or title_conflict(spec.name, job["title"], rules):
                 continue
             if job["sha1"] in {entry.get("sha1") for entry in kept}:
                 continue
@@ -648,7 +662,7 @@ def build(specs: list[ClassSpec], per_class: int, clean: bool) -> None:
             if len(jobs) >= need * 2 + 12:
                 break
 
-        checked = agree_with_class(spec, jobs)
+        checked = agree_with_class(spec, jobs, rules)
         if checked is None:
             print(
                 "   ! Commons would not say what these photos are, and an unchecked\n"
@@ -856,6 +870,16 @@ def main(argv: list[str] | None = None) -> int:
         help="only do this class (repeat for more)",
     )
     parser.add_argument(
+        "--classes",
+        type=Path,
+        default=CLASSES_FILE,
+        metavar="FILE",
+        help=(
+            "the class list to build (default: pictures_classes.json); point it at "
+            "another file for a different Teachable Machine"
+        ),
+    )
+    parser.add_argument(
         "--zip",
         action="store_true",
         help="also write pictures.zip for the Teachable Machine upload",
@@ -910,16 +934,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.credits:
         return refresh_credits()
 
-    specs = CLASSES
+    specs = load_specs(args.classes)
+    rules = rules_for(specs)
     if args.only:
-        wanted = {name.strip().lower() for name in args.only}
-        specs = [spec for spec in specs if spec.name.lower() in wanted]
-        if not specs:
-            names = ", ".join(spec.name for spec in CLASSES)
+        wanted = {name.strip().casefold() for name in args.only}
+        chosen = [spec for spec in specs if spec.name.casefold() in wanted]
+        if not chosen:
+            names = ", ".join(spec.name for spec in specs)
             print(f"No class called that. Try one of: {names}")
             return 1
+        specs = chosen
 
-    build(specs, args.per_class, args.clean)
+    build(specs, args.per_class, args.clean, rules)
     write_credits(load_manifest())
     report()
     if args.zip:

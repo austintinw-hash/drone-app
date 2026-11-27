@@ -159,7 +159,7 @@ The link is remembered as TM_MODEL_URL in .env, so it is only pasted once.
 
 This project's model (already in .env):
 
-    https://teachablemachine.withgoogle.com/models/caTNiLvvO/
+    https://teachablemachine.withgoogle.com/models/fkRq0WVDv/
 
 
 ======================================================================
@@ -167,15 +167,21 @@ This project's model (already in .env):
 ======================================================================
 
 The model is trained, so pictures/ is not kept. fetch_pictures.py recreates
-the same twelve class folders from Wikimedia Commons, with every
+the same nine class folders from Wikimedia Commons, with every
 photographer and licence listed in pictures/CREDITS.md. Nothing downloads
 until you run it:
 
-    PYTHON tools/fetch_pictures.py                  all twelve classes, 80 each
-    PYTHON tools/fetch_pictures.py --only Squirrel  one class only
+    PYTHON tools/fetch_pictures.py                  all nine classes, 80 each
+    PYTHON tools/fetch_pictures.py --only Mallard   one class only
     PYTHON tools/fetch_pictures.py --per-class 120  more photos per class
     PYTHON tools/fetch_pictures.py --report         what is on disk, fetches nothing
     PYTHON tools/fetch_pictures.py --credits        rebuild pictures/CREDITS.md
+    PYTHON tools/fetch_pictures.py --classes FILE   build another class list
+
+Then spin the photos so the model sees every side (offline, needs Pillow):
+
+    PYTHON tools/augment_pictures.py                0/90/180/270 into pictures/_rotated
+    PYTHON tools/augment_pictures.py --zip          plus pictures-rotated.zip for TM
 
 Photos land in pictures/<class>/, which .gitignore keeps out of the repo.
 Spinning them for Teachable Machine needs tools/augment_pictures.py, which

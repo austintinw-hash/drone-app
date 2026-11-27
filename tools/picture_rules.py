@@ -22,6 +22,7 @@ alternative is quietly training on a hawk.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 
 # Categories that mention the class, loosely enough to match cultivars and
 # subspecies ("Rosa 'Peace'", "Taraxacum officinale subsp. ...").
@@ -56,7 +57,7 @@ NOT_A_PHOTO = (
     r"\b(catalogue|catalog|price\s*list|nursery|bulletin|journal|magazine|"
     r"advertisement|map|maps|range|distribution|diagram|drawing|drawings|"
     r"illustration|sketch|engraving|lithograph|plate|stamp|coin|logo|poster|"
-    r"skeleton|skull|nest|nests|egg|eggs|taxidermy|specimen|herbarium|seeds|"
+    r"skeleton|skull|nest|nests|egg|eggs|taxidermy|specimen|herbarium|microform|seeds|"
     r"pollen|microscope|x-ray|silhouette|icon|chart|graph)\b"
 )
 
@@ -78,11 +79,44 @@ AVOID: dict[str, str] = {
 }
 
 
-def title_conflict(class_name: str, title: str) -> str | None:
+@dataclass(frozen=True)
+class Rules:
+    """Which patterns apply to which class.
+
+    Built from the class list in `pictures_classes.json`, so a training set
+    about other species can be fetched without editing the patterns above. A
+    class the list says nothing about falls back to the built-in dicts, which is
+    what keeps the original bird and flower set exactly as strict as before.
+    """
+
+    expected: dict[str, str] = field(default_factory=dict)
+    avoid: dict[str, str] = field(default_factory=dict)
+    # Classes that must not collect plants or animals at all ("Other").
+    reject_living: frozenset[str] = frozenset()
+
+
+# The patterns the built-in classes use, unchanged.
+DEFAULT_RULES = Rules(
+    expected=dict(EXPECTED),
+    avoid=dict(AVOID),
+    reject_living=frozenset({"Other"}),
+)
+
+
+def living_classes(rules: Rules | None = None) -> frozenset[str]:
+    """The classes that refuse photos of living things."""
+    chosen = rules or DEFAULT_RULES
+    return chosen.reject_living or DEFAULT_RULES.reject_living
+
+
+def title_conflict(
+    class_name: str, title: str, rules: Rules | None = None
+) -> str | None:
     """None if the filename names the right subject, else what it names instead."""
     if not title:
         return None
-    pattern = AVOID.get(class_name)
+    chosen = rules or DEFAULT_RULES
+    pattern = chosen.avoid.get(class_name) or AVOID.get(class_name)
     if not pattern:
         return None
     found = re.search(pattern, title, re.IGNORECASE)
@@ -91,12 +125,17 @@ def title_conflict(class_name: str, title: str) -> str | None:
     return None
 
 
-def judged_on_categories(class_name: str) -> bool:
+def judged_on_categories(class_name: str, rules: Rules | None = None) -> bool:
     """False for classes there is no sensible category rule for."""
-    return class_name == "Other" or class_name in EXPECTED
+    chosen = rules or DEFAULT_RULES
+    return class_name in living_classes(rules) or bool(
+        chosen.expected.get(class_name) or EXPECTED.get(class_name)
+    )
 
 
-def category_verdict(class_name: str, categories: list[str]) -> str | None:
+def category_verdict(
+    class_name: str, categories: list[str], rules: Rules | None = None
+) -> str | None:
     """None if the categories agree with the class, else the reason they do not.
 
     An empty category list means "no evidence either way" and always passes:
@@ -104,11 +143,12 @@ def category_verdict(class_name: str, categories: list[str]) -> str | None:
     """
     if not categories:
         return None
+    chosen = rules or DEFAULT_RULES
     joined = " | ".join(categories).lower()
-    if class_name == "Other":
+    if class_name in living_classes(rules):
         found = re.search(LIVING, joined)
         return f"this is a living thing (filed under '{found.group(0)}')" if found else None
-    pattern = EXPECTED.get(class_name)
+    pattern = chosen.expected.get(class_name) or EXPECTED.get(class_name)
     if pattern and not re.search(pattern, joined):
         return "Commons files it as: " + ", ".join(categories[:3])
     return None

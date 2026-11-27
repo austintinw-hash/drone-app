@@ -188,24 +188,26 @@ no CDN. Only the model files come from Google, and the browser caches them.
 The classifier is trained and published, so the training photos are no longer in
 this folder:
 
-<https://teachablemachine.withgoogle.com/models/caTNiLvvO/>
+<https://teachablemachine.withgoogle.com/models/fkRq0WVDv/>
 
 `TM_MODEL_URL` in `.env` holds that link, so `/lens` opens straight into the
 camera. The phone downloads the model from Google once and the browser caches it;
 the recogniser itself (`webui/vendor/`) is served by this app, so no CDN is
 needed.
 
-Twelve classes, 224 px photos:
+Nine classes, 224 px photos - the common wildlife and native trees of Redmond,
+Washington:
 
-| plants | birds | animals | the catch-all |
+| birds | animal | trees | the catch-all |
 |---|---|---|---|
-| Daisy, Dandelion, Rose, Sunflower, Maple tree | American robin, Blue jay, Mourning dove, Northern cardinal | Squirrel | Human, Other |
+| American crow, Mallard, Great blue heron, Anna's hummingbird, Black-capped chickadee | Eastern gray squirrel | Bigleaf maple, Douglas fir | Other |
 
-**Human** and **Other** are there on purpose. A model trained only on plants and
-birds has to call everything a plant or a bird, so a passer-by or a phone held
-over a desk becomes a confident "Rose". A catch-all class gives the model
+**Other** is there on purpose. A model trained only on birds, trees and animals
+has to call everything one of those, so a bench, a car or a phone held over a
+desk becomes a confident "Bigleaf maple". A catch-all class gives the model
 somewhere to put "none of these", and the page shows that answer plainly instead
-of inventing a species.
+of inventing a species. This set has no **Human** class, so a person in frame
+lands in whichever class is nearest - point the lens at what you are surveying.
 
 To train a new version, use
 [teachablemachine.withgoogle.com/train/image](https://teachablemachine.withgoogle.com/train/image)
@@ -219,10 +221,29 @@ with `pictures/CREDITS.md` naming every photographer and licence. Nothing is
 downloaded unless you run it:
 
 ```bash
-python tools/fetch_pictures.py                   # all twelve classes, 80 each
-python tools/fetch_pictures.py --only Squirrel   # one class only
+python tools/fetch_pictures.py                   # every class, 80 each
+python tools/fetch_pictures.py --only Mallard    # one class only
 python tools/fetch_pictures.py --report          # what is on disk, fetches nothing
+python tools/fetch_pictures.py --classes mine.json   # a different class list
 ```
+
+The class list is data, not code: `pictures_classes.json` holds one entry per
+folder - its name, the Commons categories and searches to use, and the patterns
+that refuse the wrong subject. Building a model about other species means
+editing that file (or passing `--classes`), and nothing else.
+
+Turning the photos comes next, so the model learns the subject instead of the
+camera angle. It runs offline and needs Pillow (`pip install -r
+requirements-dev.txt`):
+
+```bash
+python tools/augment_pictures.py        # 0/90/180/270 into pictures/_rotated
+python tools/augment_pictures.py --zip  # plus pictures-rotated.zip for TM
+```
+
+The turned copies live in `pictures/_rotated/<class>/`, a folder the fetcher and
+the zip maker skip because the name starts with `_`, so re-fetching never mixes
+them. Running it twice leaves finished copies alone; `--force` redoes them.
 
 ---
 
@@ -527,7 +548,7 @@ station gets `tcp://127.0.0.1:5771`.
 | Saving says the sighting has nowhere to go on the map | a phone will not share its GPS with an `http` page. Set `DRY_RUN=true` in `.env` to save without a position, or save from this computer's `/lens` page. |
 | "No UPDATE_URL is set" | the update check needs a link to a version file. Put it in `.env`, for example `UPDATE_URL=https://example.com/DroneSurvey-version.json`. |
 | The lens says "no model" or "the model could not be loaded" | paste the link from **Export the model -> Upload my model** into the box on the page; the training page's own address is not a model link. |
-| The lens names everything "Other" | the box in the middle of the picture is the only part looked at, and the model only knows its classes - get closer, and retrain with more photos of that thing. |
+| The lens names everything "Other" | the model only knows the classes from your picture folders, so a plant it was never trained on counts as "Other" - get closer, and retrain with more photos of that thing. |
 | The phone asks for the camera and you tapped Block | reload the page, or open the site settings in the phone's browser and allow camera (and location, for saving). |
 
 ## 9. Updating the app

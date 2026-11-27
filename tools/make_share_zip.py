@@ -71,6 +71,8 @@ SHARE: tuple[str, ...] = (
     # the training-photo fetcher (the photos themselves are never shared)
     "tools/fetch_pictures.py",
     "tools/picture_rules.py",
+    "pictures_classes.json",
+    "tools/augment_pictures.py",
     "tools/make_share_zip.py",
     "tools/test_commands_doc.py",
     "tools/test_lens.py",
