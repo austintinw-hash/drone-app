@@ -497,7 +497,11 @@
         "The download is checked before anything is replaced, and your .env and photos are kept.";
       return;
     }
-    note.textContent = `This is the newest version (${info.latest}).`;
+    // /api/update reports the link without touching the network, so `latest`
+    // is still empty until Check for updates is pressed.
+    note.textContent = info.latest
+      ? `This is the newest version (${info.latest}).`
+      : "Update link is set. Press Check for updates to look for a newer version.";
   }
 
   async function loadUpdate() {
