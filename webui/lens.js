@@ -61,7 +61,6 @@
     stage: $("#stage"),
     video: $("#cam"),
     snap: $("#snap"),
-    reticle: $("#reticle"),
     stageMsg: $("#stage-msg"),
     tap: $("#tap"),
     file: $("#file"),
@@ -165,7 +164,6 @@
     el.stageMsg.textContent = reason || "";
     el.tap.hidden = false;
     el.video.classList.add("hidden");
-    el.reticle.classList.add("hidden");
     el.snapButton.disabled = !state.model;
     el.snapText.textContent = "Save to survey";
     chip(state.model ? "ready" : "error", state.model ? "shutter mode" : "no camera");
@@ -254,7 +252,6 @@
     state.switching = false;
     el.video.classList.remove("hidden");
     el.tap.hidden = true;
-    el.reticle.classList.remove("hidden");
     el.stageMsg.textContent = "";
     chip(state.model ? "live" : "error", state.model ? "watching" : "no model yet");
     keepAwake();
@@ -400,7 +397,7 @@
     const count = state.info.labels ? state.info.labels.length : "?";
     el.quota.textContent = `${count} classes · runs on this phone`;
     hint(
-      "Point the middle of the picture at a plant or animal. The name under the camera updates by itself."
+      "Point the camera at a plant or animal. The name under it updates by itself."
     );
     startLoop();
   }
@@ -481,7 +478,7 @@
       )}.`;
     } else {
       el.answer.className = "answer unsure";
-      el.desc.textContent = "Not sure yet — move closer, fill the box with it, and hold still.";
+      el.desc.textContent = "Not sure yet — move closer, fill the picture with it, and hold still.";
     }
 
     // The runners-up, so a wrong guess is visible as a close call.
@@ -656,7 +653,6 @@
   /* ------------------------------------------------------------------ */
   function setPaused(paused) {
     state.paused = paused;
-    el.reticle.classList.toggle("scanning", !paused && state.live);
     el.pauseButton.textContent = paused ? "Resume" : "Pause";
     el.pauseButton.setAttribute("aria-pressed", String(paused));
     el.pauseButton.classList.toggle("on", paused);
