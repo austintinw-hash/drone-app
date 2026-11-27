@@ -85,7 +85,9 @@ jobs:
             --latest
           gh release upload "$tag" dist/version.json dist/DroneSurvey-windows.zip --clobber
           gh release edit "$tag" --latest
-          gh release view "$tag" --json tagName,assets,isLatest
+          # `isLatest` is not one of the fields every gh version offers, so ask
+          # only for fields that have been there all along.
+          gh release view "$tag" --json tagName,assets,isDraft,isPrerelease
 
       - name: Keep the two files on the run as well
         uses: actions/upload-artifact@v4
