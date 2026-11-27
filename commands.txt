@@ -172,7 +172,7 @@ photographer and licence listed in pictures/CREDITS.md. Nothing downloads
 until you run it:
 
     PYTHON tools/fetch_pictures.py                  all nine classes, 80 each
-    PYTHON tools/fetch_pictures.py --only Mallard   one class only
+    PYTHON tools/fetch_pictures.py --only "Mallard Duck"  one class only
     PYTHON tools/fetch_pictures.py --per-class 120  more photos per class
     PYTHON tools/fetch_pictures.py --report         what is on disk, fetches nothing
     PYTHON tools/fetch_pictures.py --credits        rebuild pictures/CREDITS.md

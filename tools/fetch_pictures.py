@@ -11,7 +11,7 @@ still credit the photographers.
 
     python tools/fetch_pictures.py                  # every class, 80 photos each
     python tools/fetch_pictures.py --per-class 120  # more photos per class
-    python tools/fetch_pictures.py --only Squirrel  # just top one class up
+    python tools/fetch_pictures.py --only "Mallard Duck"  # just top one class up
     python tools/fetch_pictures.py --zip            # also make pictures.zip
     python tools/fetch_pictures.py --clean          # forget the old list first
     python tools/fetch_pictures.py --classes mine.json  # a different class list
@@ -19,8 +19,8 @@ still credit the photographers.
 What it produces::
 
     pictures/
-        American robin/      001_american-robin_...jpg
-        Northern cardinal/   ...
+        American Crow/       001_american-crow_...jpg
+        Mallard Duck/        ...
         ...
         CREDITS.md           every photo: who took it, licence, source page
         manifest.json        the same, machine readable, so re-runs skip work

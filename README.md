@@ -200,7 +200,7 @@ Washington:
 
 | birds | animal | trees | the catch-all |
 |---|---|---|---|
-| American crow, Mallard, Great blue heron, Anna's hummingbird, Black-capped chickadee | Eastern gray squirrel | Bigleaf maple, Douglas fir | Other |
+| American Crow, Mallard Duck, Great Blue Heron, Anna's Hummingbird, Black-Capped Chickadee | Eastern Gray Squirrel | Bigleaf Maple, Douglas Fir | Other |
 
 **Other** is there on purpose. A model trained only on birds, trees and animals
 has to call everything one of those, so a bench, a car or a phone held over a
@@ -222,7 +222,7 @@ downloaded unless you run it:
 
 ```bash
 python tools/fetch_pictures.py                   # every class, 80 each
-python tools/fetch_pictures.py --only Mallard    # one class only
+python tools/fetch_pictures.py --only "Mallard Duck"   # one class only
 python tools/fetch_pictures.py --report          # what is on disk, fetches nothing
 python tools/fetch_pictures.py --classes mine.json   # a different class list
 ```

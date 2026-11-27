@@ -74,6 +74,16 @@ PLANT_WORDS = (
     "clover",
     "oak",
     "fern",
+    "fir",
+    "pine",
+    "cedar",
+    "spruce",
+    "hemlock",
+    "alder",
+    "birch",
+    "willow",
+    "conifer",
+    "evergreen",
 )
 # Labels a model uses for "none of my classes".
 EMPTY_WORDS = ("other", "nothing", "none", "background", "unknown", "not a")

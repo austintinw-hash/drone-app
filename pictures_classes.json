@@ -2,7 +2,7 @@
   "note": "One entry per Teachable Machine class. 'name' is the folder name and the label the lens shows. 'categories' are Wikimedia Commons categories (curated by volunteers, so they are the best evidence); 'searches' are free-text fallbacks used when the categories are not enough. 'expected' is a regex that must appear in the Commons categories a photo is filed under, or the photo is refused; 'avoid' is a regex that must NOT appear in its filename. 'reject_living' is for a catch-all class such as Other: it refuses photos of plants and animals. This list is the common wildlife and native trees of Redmond, Washington.",
   "classes": [
     {
-      "name": "American crow",
+      "name": "American Crow",
       "categories": [
         "Corvus brachyrhynchos"
       ],
@@ -13,7 +13,7 @@
       "avoid": "raven|rook\b|magpie"
     },
     {
-      "name": "Mallard",
+      "name": "Mallard Duck",
       "categories": [
         "Anas platyrhynchos"
       ],
@@ -24,7 +24,7 @@
       "avoid": "goose|gosling|swan|egret"
     },
     {
-      "name": "Great blue heron",
+      "name": "Great Blue Heron",
       "categories": [
         "Ardea herodias"
       ],
@@ -35,7 +35,7 @@
       "avoid": "egret|statue|sculpture"
     },
     {
-      "name": "Anna's hummingbird",
+      "name": "Anna's Hummingbird",
       "categories": [
         "Calypte anna"
       ],
@@ -45,7 +45,7 @@
       "expected": "calypte anna|anna.s hummingbird"
     },
     {
-      "name": "Black-capped chickadee",
+      "name": "Black-Capped Chickadee",
       "categories": [
         "Poecile atricapillus"
       ],
@@ -56,7 +56,7 @@
       "avoid": "carolina chickadee|chestnut-backed|boreal chickadee"
     },
     {
-      "name": "Eastern gray squirrel",
+      "name": "Eastern Gray Squirrel",
       "categories": [
         "Sciurus carolinensis"
       ],
@@ -67,7 +67,7 @@
       "avoid": "hawk|owl|eagle|falcon|fox|snake|coyote|cat\b"
     },
     {
-      "name": "Bigleaf maple",
+      "name": "Bigleaf Maple",
       "categories": [
         "Acer macrophyllum"
       ],
@@ -78,7 +78,7 @@
       "avoid": "sycamore|norway maple|japanese maple|field maple|silver maple"
     },
     {
-      "name": "Douglas fir",
+      "name": "Douglas Fir",
       "categories": [
         "Pseudotsuga menziesii"
       ],

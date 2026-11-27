@@ -34,6 +34,8 @@
   const PLANT_WORDS = [
     "dandelion", "daisy", "sunflower", "rose", "maple", "tree", "flower",
     "plant", "grass", "fern", "moss", "lichen", "leaf", "leaves", "clover", "oak",
+    "fir", "pine", "cedar", "spruce", "hemlock", "alder", "birch", "willow",
+    "conifer", "evergreen",
   ];
   const EMPTY_WORDS = ["other", "nothing", "none", "background", "unknown", "not a"];
 
