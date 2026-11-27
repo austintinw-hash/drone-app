@@ -1,0 +1,97 @@
+name: Release
+
+# Push a tag like v1.1.1 and this builds the .exe on a Windows machine here,
+# then publishes the release with the two files the updater reads:
+#
+#   DroneSurvey-windows.zip   the app itself
+#   version.json              what UPDATE_URL points at
+#
+# The tag and the VERSION file must agree, or nothing is published: a release
+# whose zip carries a different version is refused by the updater anyway.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      - name: Check the tag matches VERSION
+        shell: bash
+        run: |
+          version="$(tr -d '\r\n \t' < VERSION)"
+          tag="${GITHUB_REF_NAME}"
+          echo "VERSION file: $version   tag: $tag"
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::VERSION says $version but the tag is $tag. Bump VERSION, commit it, then tag v$version."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check \
+            -r requirements.txt -r requirements-build.txt
+
+      - name: Draw the icon and build the app
+        shell: bash
+        run: |
+          python tools/make_icon.py
+          python -m PyInstaller --noconfirm DroneSurvey.spec
+
+      - name: Package the zip and version.json
+        shell: bash
+        run: |
+          python tools/make_release.py \
+            --base-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest/download/" \
+            --notes "built automatically from ${GITHUB_REF_NAME}"
+          echo "--- version.json ---"
+          cat dist/version.json
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          # Creating the release first and uploading after keeps a rerun of the
+          # same tag working: --clobber replaces files a previous run left.
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" \
+            --title "$tag" \
+            --notes "Drone app $tag, built from the source at this tag." \
+            --latest
+          gh release upload "$tag" dist/version.json dist/DroneSurvey-windows.zip --clobber
+          gh release edit "$tag" --latest
+          gh release view "$tag" --json tagName,assets,isLatest
+
+      - name: Keep the two files on the run as well
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/version.json
+            dist/DroneSurvey-windows.zip
+          if-no-files-found: error

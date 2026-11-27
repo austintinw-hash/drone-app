@@ -590,6 +590,23 @@ written once and never edited again. Steps for a new version:
 4. Check the address in a browser - the `version.json` link must show the JSON
    text, not a download page - then `python main.py --update`.
 
+#### Or let GitHub do the building
+
+Pushing a tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml)
+on a free Windows machine: it installs the same two requirement files, draws the
+icon, runs PyInstaller, runs `tools/make_release.py`, and publishes the release
+with both files already attached - no local build and no upload.
+
+```bash
+git add -A && git commit -m "what changed" && git push
+git tag v1.1.1 && git push origin v1.1.1
+```
+
+The tag must match `VERSION` (`v1.1.1` for `1.1.1`) or the run stops before it
+publishes anything. Watch it under **Actions -> Release**; each run also keeps
+the two files as downloadable artifacts, and rerunning the same tag replaces the
+release assets instead of failing.
+
 The repository and its releases have to be **public**: a private one answers 404
 to the updater. And a copy you hand out cannot carry `UPDATE_URL` (a release may
 not contain `.env`), so whoever receives it sees "No update link set" until they
