@@ -499,9 +499,19 @@
     }
     // /api/update reports the link without touching the network, so `latest`
     // is still empty until Check for updates is pressed.
-    note.textContent = info.latest
-      ? `This is the newest version (${info.latest}).`
-      : "Update link is set. Press Check for updates to look for a newer version.";
+    if (!info.latest) {
+      note.textContent = "Update link is set. Press Check for updates to look for a newer version.";
+      return;
+    }
+    // The published release can be older than the copy in your hand - the app
+    // is updated from GitHub, but a newer build may not be uploaded yet.
+    if (info.ahead) {
+      note.textContent =
+        `This copy is version ${info.current}, which is newer than version ` +
+        `${info.latest} on the update link. There is nothing to install.`;
+      return;
+    }
+    note.textContent = `This is the newest version (${info.current || info.latest}).`;
   }
 
   async function loadUpdate() {

@@ -188,6 +188,7 @@ def _blank(installed: str, configured: bool) -> dict:
         "configured": configured,
         "latest": "",
         "available": False,
+        "ahead": False,
         "url": "",
         "sha256": "",
         "notes": "",
@@ -212,6 +213,10 @@ def check(url: str | None = None) -> dict:
         "configured": True,
         "latest": manifest["version"],
         "available": is_newer(manifest["version"], installed),
+        # True when this copy is newer than the published release, which happens
+        # while a new build has not been uploaded yet. The page says so instead
+        # of calling the published version the newest.
+        "ahead": is_newer(installed, manifest["version"]),
         "url": manifest["url"],
         "sha256": manifest["sha256"],
         "notes": manifest["notes"],

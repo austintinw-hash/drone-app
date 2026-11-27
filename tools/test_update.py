@@ -77,6 +77,13 @@ def test_manifest() -> None:
             update.check("https://example.com/v.json")["available"] is False,
         )
 
+        update._open = lambda url, limit: fake_manifest(
+            {"version": "0.9.0", "url": "https://example.com/app.zip"}
+        )
+        older = update.check("https://example.com/v.json")
+        check("an older published version is not offered", older["available"] is False)
+        check("and the page is told this copy is ahead", older["ahead"] is True, str(older))
+
         update._open = lambda url, limit: fake_manifest({"url": "https://example.com/app.zip"})
         try:
             update.check("https://example.com/v.json")
