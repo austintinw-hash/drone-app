@@ -1,0 +1,26 @@
+# Your keys and settings. Never commit this file.
+.env
+
+# Made on this computer, never shared: keys and certificates for the phone lens.
+certs/
+
+# Generated folders
+.venv/
+__pycache__/
+*.py[cod]
+dist/
+build/
+captured_photos/
+
+# Logs from flights, builds and the simulator
+*.log
+logs/
+
+# Chat attachments copied into the project
+.cloud-attachments/
+
+# Editor and OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

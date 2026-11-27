@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Drone Survey</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="/ui/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <circle cx="12" cy="12" r="2.4" />
+            <path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4" stroke-linecap="round" />
+            <circle cx="12" cy="12" r="7.4" stroke-dasharray="2.5 4" />
+          </svg>
+        </span>
+        <div>
+          <h1>Drone Survey</h1>
+          <p>fly &middot; photograph &middot; identify &middot; store</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <a
+          class="ghost link"
+          href="/lens"
+          title="Point your phone at a plant and find out what it is"
+        >
+          &#9678; Phone lens
+        </a>
+        <span id="mode-badge" class="badge">mock</span>
+        <span id="status-pill" class="pill idle">
+          <span class="dot"></span>
+          <span id="status-text">Ready</span>
+        </span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="fly" role="tab">Fly</button>
+      <button class="tab" data-tab="sightings" role="tab">
+        Sightings <span class="count" id="sightings-count">0</span>
+      </button>
+      <button class="tab" data-tab="setup" role="tab">Setup</button>
+      <button class="tab" data-tab="help" role="tab">Help</button>
+    </nav>
+
+    <main>
+      <!-- ==================== FLY ==================== -->
+      <section id="tab-fly" class="tab-panel active" role="tabpanel">
+        <div class="fly-grid">
+          <aside class="panel controls">
+            <h2>Flight</h2>
+
+            <label class="field-label">Mode</label>
+            <div class="segmented" id="mode-toggle">
+              <button type="button" data-mode="mock" class="active">Mock drone</button>
+              <button type="button" data-mode="real">Real drone</button>
+            </div>
+            <p class="hint" id="mode-hint">
+              No hardware needed &mdash; flies a pretend route on this computer.
+            </p>
+
+            <label class="field-label" for="connection">Connection</label>
+            <input
+              type="text"
+              id="connection"
+              class="text-input"
+              placeholder="udp://:14540"
+              spellcheck="false"
+            />
+            <p class="hint" id="connection-hint">
+              Used in real mode: PX4 simulator is <code>udp://:14540</code>.
+            </p>
+
+            <div class="field-row">
+              <div>
+                <label class="field-label" for="takeoff">Takeoff height</label>
+                <div class="unit-input">
+                  <input type="number" id="takeoff" min="1" max="400" step="1" value="10" />
+                  <span>m</span>
+                </div>
+              </div>
+              <div>
+                <label class="field-label">Cloud writes</label>
+                <label class="switch">
+                  <input type="checkbox" id="dry-run" />
+                  <span class="slider"></span>
+                  <span class="switch-label">Dry run</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="route-head">
+              <label class="field-label">Route</label>
+              <div class="route-actions">
+                <button type="button" class="ghost small" id="add-waypoint">+ Add</button>
+                <button type="button" class="ghost small" id="clear-route">Clear</button>
+              </div>
+            </div>
+            <div id="route-list" class="route-list"></div>
+            <p class="hint">
+              Click <strong>+ Add</strong>, then click the map. Drag pins to move them.
+            </p>
+
+            <button type="button" class="ghost wide" id="save-settings">
+              Save route &amp; settings to .env
+            </button>
+
+            <div class="divider"></div>
+
+            <button type="button" class="primary wide" id="start-stop">
+              <span class="btn-icon">&#9654;</span>
+              <span id="start-stop-label">Start mission</span>
+            </button>
+            <p class="hint center" id="run-hint">4 waypoints &middot; mock drone</p>
+          </aside>
+
+          <div class="fly-main">
+            <div class="panel map-panel">
+              <form class="map-search" id="map-search" role="search" autocomplete="off">
+                <input
+                  id="map-search-input"
+                  type="search"
+                  placeholder="Search a place&hellip;"
+                  aria-label="Search for a place"
+                  spellcheck="false"
+                />
+                <button type="submit" class="ghost small" id="map-search-go">Find</button>
+              </form>
+              <ul id="map-search-results" class="map-search-results hidden" role="listbox"></ul>
+              <div id="map"></div>
+              <div id="map-hint" class="map-hint hidden">Click the map to drop a waypoint</div>
+              <div id="map-fallback" class="map-fallback hidden">
+                The map needs an internet connection. The mission still works &mdash; the route is
+                listed on the left.
+              </div>
+            </div>
+
+            <div class="stats">
+              <div class="panel stat">
+                <span class="stat-label">Waypoint</span>
+                <strong id="stat-waypoint">&mdash;</strong>
+                <span class="stat-sub" id="stat-waypoint-name">&nbsp;</span>
+              </div>
+              <div class="panel stat">
+                <span class="stat-label">Altitude</span>
+                <strong id="stat-altitude">&mdash;</strong>
+                <span class="stat-sub">above takeoff</span>
+              </div>
+              <div class="panel stat">
+                <span class="stat-label">Distance to go</span>
+                <strong id="stat-distance">&mdash;</strong>
+                <span class="stat-sub" id="stat-target">&nbsp;</span>
+              </div>
+              <div class="panel stat">
+                <span class="stat-label">Position</span>
+                <strong id="stat-coords" class="mono">&mdash;</strong>
+                <span class="stat-sub" id="stat-status-sub">waiting</span>
+              </div>
+            </div>
+
+            <div class="fly-columns">
+              <div class="panel console">
+                <div class="panel-head">
+                  <h3>Live log</h3>
+                  <button type="button" class="ghost small" id="clear-log">Clear</button>
+                </div>
+                <div id="log" class="log">
+                  <p class="log-empty">Nothing yet. Start a mission to see what the drone is doing.</p>
+                </div>
+              </div>
+              <div class="panel feed">
+                <div class="panel-head">
+                  <h3>Findings</h3>
+                  <span class="muted" id="feed-count">0 photos</span>
+                </div>
+                <div id="feed" class="feed-list">
+                  <p class="empty">
+                    Photos and species show up here as the drone discovers them.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SIGHTINGS ==================== -->
+      <section id="tab-sightings" class="tab-panel" role="tabpanel">
+        <div class="panel wide-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Sightings</h2>
+              <p class="hint">
+                Everything already saved in Supabase, newest first.
+              </p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="ghost" id="refresh-sightings">Refresh</button>
+              <a class="ghost link" id="open-supabase" target="_blank" rel="noopener">Open Supabase</a>
+            </div>
+          </div>
+          <div id="gallery" class="gallery">
+            <p class="empty">Loading&hellip;</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SETUP ==================== -->
+      <section id="tab-setup" class="tab-panel" role="tabpanel">
+        <div class="panel wide-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Setup check</h2>
+              <p class="hint">
+                One button that tests the drone, camera, Gemini key and Supabase &mdash; without
+                flying. Costs one Gemini request.
+              </p>
+            </div>
+            <button type="button" class="primary" id="run-checks">
+              <span class="btn-icon">&#9679;</span> Run test
+            </button>
+          </div>
+          <div id="checks" class="checks">
+            <p class="empty">No test run yet.</p>
+          </div>
+          <div class="callout" id="setup-note">
+            <strong>Free-tier tip.</strong> Gemini's free plan allows 20 requests per day per
+            model. A 6-waypoint flight uses 6. If a run says a model is out of quota, it resets at
+            midnight Pacific time.
+          </div>
+        </div>
+
+        <div class="panel wide-panel">
+          <div class="panel-head">
+            <div>
+              <h2>App version</h2>
+              <p class="hint">
+                This copy is <strong id="update-current">&mdash;</strong>. Updates are read from
+                <code>UPDATE_URL</code> in <code>.env</code> and only installed when you press
+                the button &mdash; nothing is replaced behind your back.
+              </p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="ghost" id="update-check">Check for updates</button>
+              <button type="button" class="primary" id="update-install" hidden>Install</button>
+            </div>
+          </div>
+          <div class="callout" id="update-note">Not checked yet.</div>
+        </div>
+      </section>
+
+      <!-- ==================== HELP ==================== -->
+      <section id="tab-help" class="tab-panel" role="tabpanel">
+        <div class="help-grid">
+          <div class="panel wide-panel">
+            <h2>Quick start</h2>
+            <ol class="steps">
+              <li>
+                <strong>Try it with no hardware.</strong> Leave <em>Mock drone</em> on and press
+                <em>Start mission</em>. It flies the route in about a minute.
+              </li>
+              <li>
+                <strong>See real identifications.</strong> Drop a few real photos into
+                <code>sample_photos/</code>; mock mode reuses them instead of drawing test
+                patterns.
+              </li>
+              <li>
+                <strong>Fly a real drone.</strong> Switch to <em>Real drone</em>, set the
+                connection (PX4 simulator: <code>udp://:14540</code>), and press Start.
+              </li>
+              <li>
+                <strong>Find your data.</strong> Photos land in Supabase Storage, rows in the
+                <code>sightings</code> table &mdash; the Sightings tab reads them back.
+              </li>
+              <li>
+                <strong>Use your phone as the camera.</strong> Open the
+                <a href="/lens">Phone lens</a> on a phone on the same Wi-Fi, point it at a
+                plant, and the answer appears under the picture. Start the app with
+                <code>--lan</code> and type the keyed address it prints into the phone.
+              </li>
+            </ol>
+          </div>
+
+          <div class="panel">
+            <h2>Safety</h2>
+            <ul class="bullets">
+              <li>Stop always lands before quitting, but keep a finger on the RC transmitter with a real aircraft.</li>
+              <li>Real mode refuses to fly below 3 m accuracy or without GPS health.</li>
+              <li>This page listens on your computer only. <code>--lan</code> shares it, with no password.</li>
+            </ul>
+          </div>
+
+          <div class="panel">
+            <h2>Also available</h2>
+            <p class="hint">The terminal still works exactly the same:</p>
+            <pre class="code">python main.py
+python main.py --check
+python main.py --dry-run
+python main.py --mode real --connection udp://:14540</pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="/ui/app.js"></script>
+  </body>
+</html>

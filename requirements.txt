@@ -1,0 +1,22 @@
+# Drone + Supabase + Gemini project dependencies
+# Install everything with:  pip install -r requirements.txt
+
+# Talk to Supabase (database + photo storage)
+supabase
+
+# Google Gemini API (image/species identification)
+google-genai
+
+# Reads the .env file so secrets stay out of the code
+python-dotenv
+
+# Serves the browser interface in webapp.py
+flask
+cryptography>=42.0
+
+# Controls the drone (MAVSDK)
+# Pinned to the gRPC-based API used by every tutorial and by SITL on port 14540.
+# mavsdk>=4 ships a new "native" API with different function names;
+# the drone code in this project supports BOTH, but <4 is the well-travelled path
+# that works with ArduPilot/PX4 SITL out of the box.
+mavsdk<4

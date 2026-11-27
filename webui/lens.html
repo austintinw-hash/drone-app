@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1117" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Phone lens &middot; Drone Survey</title>
+    <link rel="stylesheet" href="/ui/lens.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="back" href="/" aria-label="Back to the dashboard">
+        <span aria-hidden="true">&#8249;</span> Dashboard
+      </a>
+      <span class="chip" id="chip"><span class="chip-dot"></span><span id="chip-text">starting</span></span>
+    </header>
+
+    <main>
+      <p class="secure-hint hidden" id="secure-hint">
+        <span>This http page shows one photo at a time.</span>
+        <a id="trust-link" href="/trust.crt" target="_blank" rel="noreferrer" hidden>
+          Install the certificate
+        </a>
+        <a id="secure-link" href="/lens" hidden>Open the secure page for live video</a>
+      </p>
+
+      <section class="stage" id="stage">
+        <video id="cam" playsinline autoplay muted></video>
+        <img id="snap" alt="The picture the lens just looked at" class="hidden" />
+        <div class="reticle" id="reticle" aria-hidden="true"></div>
+        <p class="stage-msg" id="stage-msg">Starting the camera&hellip;</p>
+        <button class="tap" id="tap" type="button" hidden>
+          <span class="tap-ring" aria-hidden="true"></span>
+          <span class="tap-text">Take a photo instead</span>
+          <span class="tap-sub">your model runs on this phone</span>
+        </button>
+        <input type="file" id="file" accept="image/*" capture="environment" class="hidden" />
+      </section>
+
+      <div class="camera-row hidden" id="camera-row">
+        <label for="camera">Camera</label>
+        <select id="camera" aria-label="Which camera to look through"></select>
+      </div>
+
+      <section class="answer" id="answer" aria-live="polite">
+        <p class="answer-empty" id="answer-empty">
+          Point the camera at a plant or animal. The answer appears here by itself.
+        </p>
+        <div id="answer-body" class="hidden">
+          <p class="species" id="answer-species"></p>
+          <div class="answer-meta">
+            <span class="tag" id="answer-category">plant</span>
+            <span class="small" id="answer-model"></span>
+          </div>
+          <div class="meter" id="meter" aria-hidden="true"><span id="answer-fill"></span></div>
+          <p class="desc" id="answer-desc"></p>
+        </div>
+      </section>
+
+      <ul class="others" id="others" hidden></ul>
+
+      <div class="controls">
+        <button class="snap" id="snap-button" type="button" disabled>
+          <span class="snap-dot" aria-hidden="true"></span>
+          <span id="snap-text">Save to survey</span>
+        </button>
+        <button class="pause" id="pause-button" type="button" aria-pressed="false">Pause</button>
+      </div>
+
+      <p class="hint" id="hint">&nbsp;</p>
+
+      <section class="setup" id="setup" hidden>
+        <h2>Connect your model</h2>
+        <p class="setup-lead">
+          Train a model at
+          <a href="https://teachablemachine.withgoogle.com/train/image" target="_blank" rel="noreferrer">teachablemachine.withgoogle.com</a>
+          with one folder per class, then press
+          <strong>Export the model &rarr; Upload my model</strong> and paste the link it gives you.
+        </p>
+        <label class="setup-label" for="model-url">Model link</label>
+        <input
+          id="model-url"
+          type="url"
+          inputmode="url"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="https://teachablemachine.withgoogle.com/models/…/"
+        />
+        <button class="setup-save" id="model-save" type="button">Use this model</button>
+        <p class="setup-note" id="setup-note"></p>
+      </section>
+
+      <footer class="foot">
+        <span id="quota">&nbsp;</span>
+        <a href="/">Suite dashboard</a>
+      </footer>
+
+    </main>
+
+    <!-- The recogniser, served by this app so the phone needs no CDN. -->
+    <script src="/ui/vendor/tf.min.js"></script>
+    <script src="/ui/vendor/teachablemachine-image.min.js"></script>
+    <script src="/ui/lens.js"></script>
+  </body>
+</html>

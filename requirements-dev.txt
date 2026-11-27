@@ -1,0 +1,11 @@
+# Extra dependencies for the simulator rehearsal in tools/
+# Install with:  pip install -r requirements-dev.txt
+#
+# pymavlink lets sitl_flight_test.py play the pilot's ground station: change the
+# flight mode (MAVSDK cannot) and watch the autopilot from a second link.
+pymavlink
+
+# Pillow is only used by tools/fetch_pictures.py --shrink, which re-saves the
+# training photos at 448 px so pictures.zip uploads to Teachable Machine in one
+# go. The app itself never imports it.
+pillow

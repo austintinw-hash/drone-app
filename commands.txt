@@ -1,0 +1,320 @@
+======================================================================
+ DRONE APP - COMMANDS
+======================================================================
+
+Run these from the project folder:
+
+    FLL Bio Glow 2026\Inovation Project\Drone App
+
+Windows uses the project virtual environment:
+
+    .venv\Scripts\python.exe
+
+Below, PYTHON means that line.
+
+
+======================================================================
+ 1. FIRST TIME
+======================================================================
+
+    start_app.bat          (double-click)
+
+It creates .venv, installs requirements.txt and opens
+http://127.0.0.1:8000. No terminal needed.
+
+By hand:
+
+    python -m venv .venv
+    .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+Keys go in .env (copy .env.example first):
+
+    GEMINI_API_KEY=...
+    SUPABASE_URL=...
+    SUPABASE_KEY=...
+
+
+======================================================================
+ 2. RUN THE BROWSER APP
+======================================================================
+
+    PYTHON webapp.py                        opens http://127.0.0.1:8000
+    PYTHON webapp.py --port 8080            another port
+    PYTHON webapp.py --lan                  also phones on your Wi-Fi (no password)
+    PYTHON webapp.py --no-browser           server only
+    PYTHON webapp.py --https                the same run as --lan --https (https
+                                            opens the phone lens by itself)
+    PYTHON webapp.py --lan --https          + live video on the phone (install the
+                                            printed certificate once)
+    PYTHON main.py --update                 check for, and install, a newer version
+    PYTHON webapp.py --update               same check, from the packaged app
+    PYTHON tools/make_release.py --base-url URL   zip + version.json for the updater
+
+
+======================================================================
+ 2b. THE PHONE LENS  (your phone becomes the camera)
+======================================================================
+
+Start the app for the phone, then type the address it prints into the
+phone's browser (same Wi-Fi). The page is /lens:
+
+    PYTHON webapp.py --lan
+
+        prints, for example:
+
+            phone lens : http://192.168.1.20:8000/lens?k=<key>
+
+The ?k=<key> on the end is the key (LENS_TOKEN in .env). The phone opens
+the page with it once, then the server keeps it in a cookie and redirects
+to plain /lens, so it does not stay in the address bar. Phones get the
+lens page only - flying, settings and photos stay on this computer.
+
+Without --https the page is plain http: no certificate, no warning, but the
+browser's own rule applies - an http page on a network address may not use
+the live camera or the GPS. The button then opens the phone's camera app
+and the answer appears under the picture; Save to survey needs DRY_RUN=true,
+because there is no position to store.
+
+Add --https for live video on the phone (one switch is enough: --https opens
+the phone lens by itself, so --lan is not needed with it):
+
+    PYTHON webapp.py --lan --https
+
+        prints, for example:
+
+            live lens  : https://192.168.1.20:8001/lens?k=<key>
+            first time : http://192.168.1.20:8000/trust.crt?k=<key>
+
+Open the "first time" address on the phone once and install what it
+downloads (Android: Settings > Security > Encryption & credentials >
+Install a certificate > CA certificate; iPhone: Settings > Profile
+Downloaded > Install, then Settings > General > About > Certificate Trust
+Settings > turn on Drone Survey phone lens CA). Then use the https link:
+live video, the running answer and a real GPS position, and no "not
+secure" label. The certificate is made on this computer in certs/, names
+only this computer's local addresses, and is useless to anyone who has not
+installed it. If the Wi-Fi gives this computer a new address, only the
+server certificate is remade - the phone keeps trusting it.
+
+Installing the certificate, once per device that should show the padlock
+(it downloads drone-survey-ca.crt; install it as a certificate authority,
+not as a personal certificate):
+
+    Android : Settings > Security > Encryption & credentials >
+              Install a certificate > CA certificate > Install anyway >
+              pick the downloaded file
+    iPhone  : Settings > Profile Downloaded > Install; then Settings >
+              General > About > Certificate Trust Settings > turn on
+              "Drone Survey phone lens CA"
+    Windows : Win+R > certmgr.msc > Trusted Root Certification
+              Authorities > Certificates > right-click > All Tasks >
+              Import > Next > Current User > Next > "Place all
+              certificates in the following store" > Browse > Trusted
+              Root Certification Authorities > Next > Finish > Yes
+
+Two choices matter in the Windows wizard: Current User (no admin
+password, and it is the store Chrome and Edge read) and the Trusted Root
+store - the automatic choice can file it under Intermediate
+Certification Authorities, where the browser ignores it. On this
+computer the install is optional: http://127.0.0.1:8000/lens is secure
+already, so the webcam runs live without it.
+
+Removing it again:
+
+    Android : Settings > Security > Encryption & credentials >
+              Trusted credentials > User > Drone Survey phone lens CA >
+              Remove
+    iPhone  : Settings > General > VPN & Device Management >
+              "Drone Survey phone lens CA" > Remove Profile > Remove
+    Windows : Win+R > certmgr.msc > Trusted Root Certification
+              Authorities > Certificates > right-click "Drone Survey
+              phone lens CA" > Delete > Yes, then close every Chrome /
+              Edge window (or open chrome://restart)
+
+or, in a Command Prompt (no admin needed, it is your own account):
+
+    certutil -user -delstore Root "Drone Survey phone lens CA"
+    certutil -user -store Root "Drone Survey phone lens CA"      check it
+
+Nothing stops working: plain --lan still shows one photo at a time with
+no warning, and http://127.0.0.1:8000/lens stays secure on this computer.
+Deleting certs/ is fine too - the next --https start makes a new
+authority, so every device has to install it again.
+
+Run it without --lan on this computer to try the lens with the webcam:
+
+    PYTHON webapp.py
+        then open http://127.0.0.1:8000/lens
+
+The identifying is done by your own Teachable Machine model, running on the
+phone itself (TensorFlow.js), so there is no API key and no daily limit.
+Train it once, then paste the link on the /lens page:
+
+    open https://teachablemachine.withgoogle.com/train/image
+    add one folder per class, Train, then
+    Export the model -> Upload my model
+    paste the link it shows into the box on the /lens page
+
+The link is remembered as TM_MODEL_URL in .env, so it is only pasted once.
+
+This project's model (already in .env):
+
+    https://teachablemachine.withgoogle.com/models/caTNiLvvO/
+
+
+======================================================================
+ 2c. GETTING THE TRAINING PHOTOS BACK
+======================================================================
+
+The model is trained, so pictures/ is not kept. fetch_pictures.py recreates
+the same twelve class folders from Wikimedia Commons, with every
+photographer and licence listed in pictures/CREDITS.md. Nothing downloads
+until you run it:
+
+    PYTHON tools/fetch_pictures.py                  all twelve classes, 80 each
+    PYTHON tools/fetch_pictures.py --only Squirrel  one class only
+    PYTHON tools/fetch_pictures.py --per-class 120  more photos per class
+    PYTHON tools/fetch_pictures.py --report         what is on disk, fetches nothing
+    PYTHON tools/fetch_pictures.py --credits        rebuild pictures/CREDITS.md
+
+Photos land in pictures/<class>/, which .gitignore keeps out of the repo.
+Spinning them for Teachable Machine needs tools/augment_pictures.py, which
+is still inside DroneSurvey-share-20261031.zip.
+
+
+======================================================================
+ 3. RUN FROM THE TERMINAL
+======================================================================
+
+    PYTHON main.py --mode mock --dry-run    safest first run: no photos, no uploads
+    PYTHON main.py --mode mock              pretend flight, real Gemini + Supabase
+    PYTHON main.py --mode real --connection udp://:14540
+    PYTHON main.py --mode real --connection serial://COM3:57600
+    PYTHON main.py --list-connections       what MAVSDK can see
+    PYTHON main.py --waypoints "47.1,8.5,10,oak;47.2,8.6,12,moss"
+    PYTHON main.py --end land               land at the last point instead of RTL
+
+
+======================================================================
+ 4. PRE-FLIGHT CHECK  (the two are not the same - read this)
+======================================================================
+
+    PYTHON main.py --check
+        Tests the MOCK drone, because DRONE_MODE=mock in .env.
+        Never touches hardware. Good for a software smoke test.
+
+    PYTHON main.py --check --mode real --connection udp://:14540
+        The one that matters before a real flight: link, GPS health,
+        camera, Gemini, Supabase bucket and table.
+
+Real mode needs a camera command in .env, otherwise Camera is [FAIL]:
+
+    CAMERA_CAPTURE_COMMAND=rpicam-still --nopreview -o {output} --timeout 1500
+    CAMERA_CAPTURE_COMMAND=gphoto2 --capture-image-and-download --force-overwrite --filename {output}
+
+
+======================================================================
+ 5. FLIGHT IN A SIMULATOR (no hardware)
+======================================================================
+
+PX4 (needs WSL or Docker on a Windows PC):
+
+    PYTHON tools/sitl_check.py udp://:14540
+    PYTHON tools/sitl_flight_test.py udp://:14540 all
+
+ArduPilot, or any simulator with a single TCP MAVLink port. The router owns
+the simulator port, the app gets 5770, the test's ground station gets 5771:
+
+    PYTHON sitl/router.py
+    PYTHON tools/sitl_check.py tcp://127.0.0.1:5770
+    PYTHON tools/sitl_flight_test.py tcp://127.0.0.1:5770 all --gcs tcp://127.0.0.1:5771
+    PYTHON main.py --mode real --connection tcp://127.0.0.1:5770
+
+The rehearsal flies the real code path: takeoff, every waypoint, one photo
+each, the Supabase upload, RTL home - then a second run that presses Stop in
+mid-air and checks the drone lands there. Install pymavlink first:
+
+    .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+[This PC: the ArduPilot simulator is already listening on 5760/5762 and the
+router on 5770/5771, so only the commands above are needed to fly it.]
+
+
+======================================================================
+ 6. BUILD
+======================================================================
+
+Windows .exe:
+
+    build_exe.bat
+    -> dist\DroneSurvey\DroneSurvey.exe
+
+
+======================================================================
+ 7. SHARE
+======================================================================
+
+    make_share_zip.bat
+    -> DroneSurvey-share-YYYYMMDD.zip
+
+Contains source, UI, docs and the harness. Never .env, API keys, logs,
+captured photos or build output.
+
+
+======================================================================
+ 8. FLAG REFERENCE
+======================================================================
+
+main.py
+    --mode mock|real        pretend drone, or a real one
+    --connection STR        udp://:14540, serial://COM3:57600, tcp://127.0.0.1:5770
+    --waypoints STR         "lat,lon,height,name;lat,lon,height,name"
+    --end rtl|land          fly home at the end, or land where it is
+    --dry-run               do everything except writing photos and Supabase rows
+    --check                 test only, never flies (see section 4)
+    --test-all              every file, tool and test in one go; writes nothing
+    --update                check UPDATE_URL and install a newer version
+    --list-connections      print the connections MAVSDK can reach
+
+webapp.py
+    --port N                default 8000
+    --lan                   listen on 0.0.0.0; the lens gets a keyed address
+    --https                 also serve the lens on https (port + 1) for live
+                            video on the phone; install the printed cert once
+    --update                check UPDATE_URL and install a newer version
+    --no-browser            do not open a tab
+
+tools/sitl_flight_test.py
+    ADDRESS                 simulator link, default tcp://127.0.0.1:5760
+    full | abort | all      which scenario(s) to run (default all)
+    --height M              takeoff height, default 8
+    --gcs STR               ground-station link, default same host, port + 2
+
+
+======================================================================
+ 9. WHEN IT SAYS NO
+======================================================================
+
+    "No drone answered on udp://:14540"
+        Simulator or drone is not running, the port is wrong, or
+        QGroundControl already holds the port.
+
+    "The drone refused to arm"
+        No GPS fix yet, or pre-flight checks (compass, battery, RC) failed.
+
+    "Gemini rejected the API key"
+        Paste a fresh key into GEMINI_API_KEY in .env.
+
+    "Could not remove an old build folder"  (build_exe.bat)
+        Close DroneSurvey.exe and the window it opened, then retry.
+
+
+======================================================================
+ 10. CHECK THIS CHEAT SHEET
+======================================================================
+
+    PYTHON main.py --test-all              the whole suite, and it writes no files
+
+    PYTHON tools/test_commands_doc.py      runs --help on every command above
+    PYTHON tools/test_lens.py              the phone lens, without a real model
+    PYTHON tools/test_lens.py --online     and probe a published model for real
