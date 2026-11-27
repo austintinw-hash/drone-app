@@ -41,7 +41,7 @@
 
   const state = {
     info: null,
-    model: null,
+    models: [],
     stream: null,
     live: false,
     paused: false,
@@ -166,9 +166,9 @@
     el.stageMsg.textContent = reason || "";
     el.tap.hidden = false;
     el.video.classList.add("hidden");
-    el.snapButton.disabled = !state.model;
+    el.snapButton.disabled = !state.models.length;
     el.snapText.textContent = "Save to survey";
-    chip(state.model ? "ready" : "error", state.model ? "shutter mode" : "no camera");
+    chip(state.models.length ? "ready" : "error", state.models.length ? "shutter mode" : "no camera");
   }
 
   function rememberedCamera() {
@@ -255,7 +255,7 @@
     el.video.classList.remove("hidden");
     el.tap.hidden = true;
     el.stageMsg.textContent = "";
-    chip(state.model ? "live" : "error", state.model ? "watching" : "no model yet");
+    chip(state.models.length ? "live" : "error", state.models.length ? "watching" : "no model yet");
     keepAwake();
     await listCameras(state.deviceId);
     startLoop();
@@ -354,10 +354,33 @@
     }
   }
 
+  function listModels(info) {
+    // /api/lens/info lists every model the lens runs; an older answer carried one.
+    if (info && Array.isArray(info.models) && info.models.length) return info.models;
+    if (info && info.model_url) return [{ model_url: info.model_url, labels: info.labels || [] }];
+    return [];
+  }
+
+  async function predictAll(input) {
+    // Both models look at the same picture; the answer is the class either of
+    // them is most sure about, so one model cannot veto the other.
+    const best = new Map();
+    for (const model of state.models.lengths) {
+      const predictions = await model.predict(input);
+      for (const entry of predictions) {
+        const before = best.get(entry.className);
+        if (before === undefined || entry.probability > before) {
+          best.set(entry.className, entry.probability);
+        }
+      }
+    }
+    return [...best].map(([className, probability]) => ({ className, probability }));
+  }
+
   async function loadModel() {
     if (state.loading) return;
-    const url = state.info && state.info.model_url;
-    if (!url) {
+    const wanted = listModels(state.info);
+    if (!wanted.length) {
       showSetup("Paste the link to your model to start recognising.");
       return;
     }
@@ -372,12 +395,19 @@
 
     state.loading = true;
     chip("busy", "loading model");
-    el.stageMsg.textContent = "Loading your model…";
+    el.stageMsg.textContent =
+      wanted.length > 1 ? "Loading your models…" : "Loading your model…";
     try {
-      // tmImage.load wants the two files, not the folder.
-      state.model = await tmImage.load(`${url}model.json`, `${url}metadata.json`);
+      // tmImage.load wants the two files, not the folder. Every model on the
+      // list is loaded, so all of them answer each picture.
+      state.models.lengths = [];
+      for (const one of wanted) {
+        const base = one.model_url;
+        state.models.lengths.push(await tmImage.load(`${base}model.json`, `${base}metadata.json`));
+      }
     } catch (error) {
       state.loading = false;
+      state.models.lengths = [];
       chip("error", "model failed");
       el.stageMsg.textContent = "";
       answerBox(
@@ -397,7 +427,8 @@
     el.snapButton.disabled = false;
     chip(state.live ? "live" : "ready", state.live ? "watching" : "photo mode");
     const count = state.info.labels ? state.info.labels.length : "?";
-    el.quota.textContent = `${count} classes · runs on this phone`;
+    const from = state.models.lengths.length > 1 ? ` from ${state.models.lengths.length} models` : "";
+    el.quota.textContent = `${count} classes${from} · runs on this phone`;
     hint(
       "Point the camera at a plant or animal. The name under it updates by itself."
     );
@@ -420,13 +451,13 @@
   }
 
   function scanOnce() {
-    if (state.paused || state.frameBusy || !state.model) return;
+    if (state.paused || state.frameBusy || !state.models.length) return;
     if (document.hidden) return;
     if (!state.live) return;
     if (!el.video.videoWidth) return;
 
     state.frameBusy = true;
-    Promise.resolve(state.model.predict(el.video))
+    Promise.resolve(predictAll(el.video))
       .then((predictions) => render(predictions))
       .catch((error) => {
         chip("error", "recognition error");
@@ -539,7 +570,7 @@
   el.file.addEventListener("change", async () => {
     const file = el.file.files && el.file.files[0];
     el.file.value = ""; // so the same photo can be taken twice
-    if (!file || !state.model) return;
+    if (!file || !state.models.lengths.length) return;
     chip("busy", "looking");
     try {
       const bitmap = await createImageBitmap(file);
@@ -552,7 +583,7 @@
         image.onerror = reject;
         image.src = dataUrl;
       });
-      const predictions = await state.model.predict(image);
+      const predictions = await predictAll(image);
       state.scores = null;
       render(predictions);
       el.snap.src = dataUrl;
@@ -643,7 +674,7 @@
       hint(readable(error.message), true);
       el.snapText.textContent = buttonText;
     } finally {
-      el.snapButton.disabled = !state.model;
+      el.snapButton.disabled = !state.models.length;
       setTimeout(() => {
         if (el.snapText.textContent === "Saved ✓") el.snapText.textContent = "Save to survey";
       }, 2500);
@@ -736,7 +767,7 @@
       keepAwake();
       Promise.resolve(el.video.play()).catch(() => {});
       startLoop();
-    } else if (state.model && !state.paused) {
+    } else if (state.models.length && !state.paused) {
       // The phone slept and dropped the stream: pick the same camera back up.
       startCamera(state.deviceId);
     }

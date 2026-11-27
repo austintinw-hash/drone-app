@@ -185,6 +185,27 @@ def normalise_model_url(text: str) -> str:
     return f"{MODEL_HOST}{model_id}/"
 
 
+def split_model_urls(text: str) -> list[str]:
+    """Every model link in one setting, separated by commas or new lines.
+
+    The lens can run two models at once - one trained on the birds by the pond,
+    one on the rest - so `TM_MODEL_URL` holds both links and the page gives the
+    same picture to each. Duplicates are dropped, so pasting the same link twice
+    costs nothing.
+    """
+    urls: list[str] = []
+    for piece in (text or "").replace(";", ",").split(","):
+        for link in piece.splitlines():
+            if not link.strip():
+                continue
+            url = normalise_model_url(link)
+            if url not in urls:
+                urls.append(url)
+    if not urls:
+        normalise_model_url("")  # raises the "paste the link first" message
+    return urls
+
+
 def _fetch(url: str, limit: int = 2 * 1024 * 1024) -> bytes:
     """GET a URL, optionally stopping after `limit` bytes."""
     request = urllib.request.Request(url, headers={"User-Agent": "DroneApp/1.0"})
@@ -273,6 +294,27 @@ def probe_model(url: str) -> dict:
     }
 
 
+def _combined(models: list[dict]) -> dict:
+    """What the page needs when several models answer together.
+
+    The class list is the union of theirs, in order, so a class both models know
+    (Other, say) is counted and shown once.
+    """
+    labels: list[str] = []
+    for details in models:
+        for label in details.get("labels") or []:
+            if label not in labels:
+                labels.append(label)
+    return {
+        "model_url": ",".join(details["model_url"] for details in models),
+        "models": models,
+        "labels": labels,
+        "class_count": len(labels),
+        "image_size": models[0].get("image_size") or 224,
+        "trainer": models[0].get("trainer") or "",
+    }
+
+
 def category_for_label(label: str) -> str:
     """plant / animal / none - only for the database column, not for the screen."""
     text = (label or "").strip().lower()
@@ -297,10 +339,11 @@ class Lens:
     #  What the page needs to know
     # --------------------------------------------------------------- #
     def info(self, settings: Settings) -> dict:
-        """The model the phone should load, and how to explain its absence."""
+        """The models the phone should load, and how to explain their absence."""
         raw = (getattr(settings, "tm_model_url", "") or "").strip()
         payload: dict = {
             "model_url": "",
+            "models": [],
             "labels": [],
             "ready": False,
             "max_image_mb": round(MAX_IMAGE_BYTES / 1024 / 1024, 1),
@@ -313,12 +356,23 @@ class Lens:
             )
             return payload
         try:
-            details = self._cached_probe(raw)
+            urls = split_model_urls(raw)
         except LensError as exc:
             payload["model_url"] = raw
             payload["error"] = exc.message
             return payload
-        payload.update(details)
+
+        models: list[dict] = []
+        for url in urls:
+            try:
+                models.append(self._cached_probe(url))
+            except LensError as exc:
+                payload["model_url"] = url
+                payload["models"] = models
+                payload["error"] = exc.message if len(urls) == 1 else f"{url}: {exc.message}"
+                return payload
+
+        payload.update(_combined(models))
         payload["ready"] = True
         return payload
 
@@ -333,15 +387,16 @@ class Lens:
     #  Saving a link
     # --------------------------------------------------------------- #
     def set_model(self, text: str) -> dict:
-        """Check a link the team pasted and remember it in .env."""
-        url = normalise_model_url(text)
-        details = probe_model(url)
-        self._checked[url] = details
+        """Check the link (or links) pasted on the page, then remember them."""
+        urls = split_model_urls(text)
+        models = [probe_model(url) for url in urls]
+        for url, details in zip(urls, models):
+            self._checked[url] = details
         try:
-            set_env_value("TM_MODEL_URL", url)
+            set_env_value("TM_MODEL_URL", ",".join(urls))
         except OSError as exc:
             raise LensError(f"The model works, but .env could not be written: {exc}", 500) from exc
-        return details
+        return _combined(models)
 
     # --------------------------------------------------------------- #
     #  Keeping a sighting

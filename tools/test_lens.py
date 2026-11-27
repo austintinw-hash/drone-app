@@ -236,6 +236,27 @@ def _offline_body() -> int:
         check("the class list comes back", answer.get("labels") == LABELS, str(answer.get("labels")))
         check("the model folder is normalised", answer.get("model_url") == MODEL)
         check("the link is remembered in .env", saved.get("TM_MODEL_URL") == MODEL, str(saved))
+
+        print("two models at the same time")
+        second = "https://teachablemachine.withgoogle.com/models/Zz9Yy8Xx7/"
+        response = client.post("/api/lens/model", json={"url": f"{MODEL}, {second}"})
+        answer = response.get_json() or {}
+        check("two links at once are accepted", response.status_code == 200, str(response.status_code))
+        check(
+            "both models are kept",
+            [one.get("model_url") for one in answer.get("models") or []] == [MODEL, second],
+            str(answer.get("models")),
+        )
+        check(
+            "a class both models know is listed once",
+            answer.get("class_count") == len(LABELS),
+            str(answer.get("class_count")),
+        )
+        check(
+            "both links are remembered together",
+            saved.get("TM_MODEL_URL") == f"{MODEL},{second}",
+            str(saved.get("TM_MODEL_URL")),
+        )
         check("no photo was needed to do that", not list(photo_dir.iterdir()))
 
         fresh.info_patched = True

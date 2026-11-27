@@ -160,14 +160,18 @@ def run_all_tests() -> int:
 
     if model_url:
         try:
-            from lens import LensError, normalise_model_url, probe_model
+            from lens import LensError, probe_model, split_model_urls
 
-            details = probe_model(normalise_model_url(model_url))
+            urls = split_model_urls(model_url)
+            details = [probe_model(url) for url in urls]
+            labels = {label for one in details for label in one["labels"]}
+            assert isinstance(labels, set)
+            which = "model" if len(urls) == 1 else f"{len(urls)} models"
             results.append(
                 (
                     "the published model answers",
-                    bool(details.get("labels")),
-                    f"{details['class_count']} classes, {details['image_size']} px",
+                    bool(labels),
+                    f"{len(labels)} classes from {which}, {details[0]['image_size']} px",
                 )
             )
         except LensError as exc:

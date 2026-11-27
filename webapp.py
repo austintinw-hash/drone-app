@@ -774,6 +774,7 @@ def lens_set_model():
     return jsonify(
         ok=True,
         model_url=result["model_url"],
+        models=result.get("models") or [],
         labels=result["labels"],
         class_count=result["class_count"],
         image_size=result.get("image_size", 224),

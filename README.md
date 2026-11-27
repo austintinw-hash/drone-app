@@ -185,15 +185,19 @@ no CDN. Only the model files come from Google, and the browser caches them.
 
 ## The model the lens uses
 
-The classifier is trained and published, so the training photos are no longer in
-this folder:
+Two classifiers are trained and published, and the lens runs **both at the same
+time** - there is no switch to pick one:
 
-<https://teachablemachine.withgoogle.com/models/fkRq0WVDv/>
+- <https://teachablemachine.withgoogle.com/models/fkRq0WVDv/> - nine classes, the Redmond set below
+- <https://teachablemachine.withgoogle.com/models/caTNiLvvO/> - twelve classes, the earlier birds-and-flowers set
 
-`TM_MODEL_URL` in `.env` holds that link, so `/lens` opens straight into the
-camera. The phone downloads the model from Google once and the browser caches it;
-the recogniser itself (`webui/vendor/`) is served by this app, so no CDN is
-needed.
+`TM_MODEL_URL` in `.env` holds both links, separated by a comma; one link still
+works on its own. The phone loads every model on the list, gives each picture to
+all of them, and shows whichever class any model is most sure about - so a model
+that does not know something cannot overrule the one that does. Each extra model
+is one more download the first time the page opens, so keep the list to the
+models you need. The browser caches them and the recogniser itself
+(`webui/vendor/`) is served by this app, so no CDN is needed.
 
 Nine classes, 224 px photos - the common wildlife and native trees of Redmond,
 Washington:

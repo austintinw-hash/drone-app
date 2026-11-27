@@ -157,9 +157,12 @@ Train it once, then paste the link on the /lens page:
 
 The link is remembered as TM_MODEL_URL in .env, so it is only pasted once.
 
-This project's model (already in .env):
+This project's models (already in .env, both run at once):
 
     https://teachablemachine.withgoogle.com/models/fkRq0WVDv/
+    https://teachablemachine.withgoogle.com/models/caTNiLvvO/
+
+Two links go in TM_MODEL_URL separated by a comma; one link works on its own.
 
 
 ======================================================================
