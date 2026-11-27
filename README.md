@@ -568,6 +568,33 @@ That writes `dist/DroneSurvey-windows.zip` and `dist/version.json` (version, url
 `UPDATE_URL` in `.env` to the `version.json` address. The script refuses to run
 while `dist/DroneSurvey/.env` exists, because a release must not carry your keys.
 
+### The GitHub way, with this project's own addresses
+
+The folder is a git repository whose `origin` is `austintinw-hash/drone-app`. Once
+that repository exists and carries a release, the two addresses are fixed:
+
+```
+UPDATE_URL=https://github.com/austintinw-hash/drone-app/releases/latest/download/version.json
+zip       =https://github.com/austintinw-hash/drone-app/releases/latest/download/DroneSurvey-windows.zip
+```
+
+`latest/download/...` always points at the newest release, so `UPDATE_URL` is
+written once and never edited again. Steps for a new version:
+
+1. Bump `VERSION` (say `1.1.0`) and run `build_exe.bat`.
+2. ```bash
+   python tools/make_release.py --base-url https://github.com/austintinw-hash/drone-app/releases/latest/download/ --notes "what changed"
+   ```
+3. On GitHub: **Releases -> Draft a new release**, tag it `v1.1.0`, attach
+   `version.json` and `DroneSurvey-windows.zip`, and publish.
+4. Check the address in a browser - the `version.json` link must show the JSON
+   text, not a download page - then `python main.py --update`.
+
+The repository and its releases have to be **public**: a private one answers 404
+to the updater. And a copy you hand out cannot carry `UPDATE_URL` (a release may
+not contain `.env`), so whoever receives it sees "No update link set" until they
+add that one line to their own `.env`.
+
 ## 10. Where to go next
 
 - Add a new waypoint: edit `MISSION_WAYPOINTS` in `.env`, or pass
