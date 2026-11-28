@@ -77,14 +77,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          # Creating the release first and uploading after keeps a rerun of the
-          # same tag working: --clobber replaces files a previous run left.
+          # The release is built as a draft, filled with the two files, and only
+          # then published. That way a rerun of the same tag (or a tag moved onto
+          # a new commit) works: the draft is reused, --clobber replaces the files
+          # a previous run left, and publishing happens once the files are there.
+          # A draft cannot be marked latest, so --latest waits for the publish.
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" \
             --title "$tag" \
             --notes "Drone app $tag, built from the source at this tag." \
-            --latest
+            --draft
           gh release upload "$tag" dist/version.json dist/DroneSurvey-windows.zip --clobber
-          gh release edit "$tag" --latest
+          gh release edit "$tag" --draft=false --latest
           # `isLatest` is not one of the fields every gh version offers, so ask
           # only for fields that have been there all along.
           gh release view "$tag" --json tagName,assets,isDraft,isPrerelease
