@@ -12,8 +12,8 @@ consequences:
     no API key       nothing to pay for, no daily limit, so a whole class can
                      use it at once
     instant answers  the phone already has the picture; no upload, no waiting
-    works offline    once the page has loaded, only the model files come from
-                     Google - and they are cached by the browser
+    works offline    the model files are kept beside the app and served from
+                     here, so the phone needs no internet once they are there
 
 That leaves this module three jobs:
 
@@ -41,6 +41,8 @@ from pathlib import Path
 
 from config import Settings, set_env_value
 from drone import Position
+import outbox
+from paths import LENS_MODELS
 from storage import SightingStore
 from vision import Sighting
 
@@ -87,6 +89,12 @@ PLANT_WORDS = (
 )
 # Labels a model uses for "none of my classes".
 EMPTY_WORDS = ("other", "nothing", "none", "background", "unknown", "not a")
+
+# The page loads the model from this app, not from Google, so the lens keeps
+# working when the phone - or the whole field trip - has no internet. The files
+# are copied here the first time a link is used.
+MODEL_CACHE_DIR = LENS_MODELS
+MAX_WEIGHTS_BYTES = 64 * 1024 * 1024
 
 PROBE_TIMEOUT_S = 25
 
@@ -294,6 +302,172 @@ def probe_model(url: str) -> dict:
     }
 
 
+# --------------------------------------------------------------------- #
+#  The model files, kept beside the app
+# --------------------------------------------------------------------- #
+def model_id(url: str) -> str:
+    """The short id in a Teachable Machine link, 'AbCdEf123'."""
+    return normalise_model_url(url).rstrip("/").rsplit("/", 1)[-1]
+
+
+def local_model_dir(url: str) -> Path:
+    return MODEL_CACHE_DIR / model_id(url)
+
+
+def _clean_model_file(name: str) -> str:
+    """The plain file name a weights path points at, or '' if it is unsafe.
+
+    Teachable Machine writes weights paths as "./model.weights.bin"; the page
+    (and this app) only ever need the file's own name.
+    """
+    cleaned = str(name or "").strip()
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if not cleaned or "/" in cleaned or "\\" in cleaned or cleaned in {".", ".."}:
+        return ""
+    return cleaned
+
+
+def _weight_files(topology: dict) -> list[str]:
+    """Every weights file a model.json names."""
+    return [
+        str(path)
+        for group in topology.get("weightsManifest") or []
+        for path in group.get("paths") or []
+    ]
+
+
+def download_model(url: str) -> None:
+    """Copy one published model beside the app, all of it.
+
+    Teachable Machine serves three kinds of file: metadata.json (the class
+    names), model.json (the network) and weights.bin (what it learned).
+    Keeping all three is what lets the phone recognise with no internet.
+    """
+    base = normalise_model_url(url)
+    folder = local_model_dir(base)
+    try:
+        metadata = _fetch(base + "metadata.json", 512 * 1024)
+        topology_raw = _fetch(base + "model.json", 2 * 1024 * 1024)
+    except Exception as exc:  # noqa: BLE001 - offline, DNS, timeout, 404
+        raise LensError(
+            f"Could not download the model from Google: {exc}. Check this "
+            "computer's internet connection, then try the link again.",
+            status=502,
+        ) from exc
+
+    try:
+        topology = json.loads(topology_raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise LensError(
+            "The model's network file is not readable. Export it again from "
+            "Teachable Machine.",
+            status=502,
+        ) from exc
+
+    weights = _weight_files(topology)
+    if not weights:
+        raise LensError(
+            "The model's weights are missing, so it cannot recognise anything. "
+            "Export it again from Teachable Machine.",
+            status=502,
+        )
+
+    files = {"metadata.json": metadata, "model.json": topology_raw}
+    for name in weights:
+        keep_as = _clean_model_file(name)
+        if not keep_as:
+            raise LensError(
+                f"The model asks for a file this app will not keep ({name}). "
+                "Export it again from Teachable Machine.",
+                status=502,
+            )
+        try:
+            data = _fetch(base + name, MAX_WEIGHTS_BYTES)
+        except Exception as exc:  # noqa: BLE001
+            raise LensError(
+                f"The model's weights file ({name}) could not be downloaded: {exc}",
+                status=502,
+            ) from exc
+        if len(data) >= MAX_WEIGHTS_BYTES:
+            raise LensError(
+                f"The model's weights file ({name}) is too big to keep (over "
+                f"{MAX_WEIGHTS_BYTES // 1024 // 1024} MB).",
+                status=502,
+            )
+        files[keep_as] = data
+
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, data in files.items():
+            target = folder / name
+            partial = target.with_name(target.name + ".part")
+            partial.write_bytes(data)
+            partial.replace(target)  # never leave a half-written model behind
+    except OSError as exc:
+        raise LensError(
+            f"The model works, but it could not be kept in {folder}: {exc}",
+            status=500,
+        ) from exc
+
+
+def cached_model(url: str) -> dict | None:
+    """The copy of a model on this computer, or None if it is not all there."""
+    base = normalise_model_url(url)
+    folder = local_model_dir(base)
+    try:
+        metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+        topology = json.loads((folder / "model.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+    labels = [str(label) for label in metadata.get("labels") or [] if str(label)]
+    kept = [_clean_model_file(name) for name in _weight_files(topology)]
+    if not labels or not kept or not all(kept):
+        return None
+    if not all((folder / name).is_file() for name in kept):
+        return None
+    return {
+        "model_url": base,
+        # The page fetches model.json and metadata.json from here, on this app.
+        "load_url": f"/lens-model/{model_id(base)}/",
+        "labels": labels,
+        "class_count": len(labels),
+        "image_size": metadata.get("imageSize") or 224,
+        "trainer": metadata.get("tmVersion") or "",
+        "cached": True,
+    }
+
+
+def cache_model(url: str, refresh: bool = False) -> dict:
+    """The local copy, fetching it the first time (or when asked to refresh)."""
+    if not refresh:
+        cached = cached_model(url)
+        if cached is not None:
+            return cached
+    download_model(url)
+    cached = cached_model(url)
+    if cached is None:
+        raise LensError(
+            "The model was downloaded but cannot be read back. Delete the "
+            "lens_models folder, then paste the link again.",
+            status=500,
+        )
+    return cached
+
+
+def model_file(model_id_text: str, name: str) -> Path | None:
+    """One model file for the lens page - or None, never outside the folder."""
+    clean = _clean_model_file(name or "")
+    if not MODEL_ID.match(model_id_text or "") or not clean:
+        return None
+    folder = (MODEL_CACHE_DIR / model_id_text).resolve()
+    target = (folder / clean).resolve()
+    if folder not in target.parents or not target.is_file():
+        return None
+    return target
+
+
 def _combined(models: list[dict]) -> dict:
     """What the page needs when several models answer together.
 
@@ -365,7 +539,7 @@ class Lens:
         models: list[dict] = []
         for url in urls:
             try:
-                models.append(self._cached_probe(url))
+                models.append(self._local_model(url))
             except LensError as exc:
                 payload["model_url"] = url
                 payload["models"] = models
@@ -386,11 +560,27 @@ class Lens:
     # --------------------------------------------------------------- #
     #  Saving a link
     # --------------------------------------------------------------- #
+    def _local_model(self, url: str) -> dict:
+        """Use the copy on disk; fetch it from Google only the first time.
+
+        Once a model is here the page never waits for Google, which is what
+        makes the lens work on a field trip with no signal. Pasting the link
+        again replaces the copy, so a re-trained model is picked up.
+        """
+        cached = cached_model(url)
+        if cached is not None:
+            return cached
+        self._cached_probe(url)  # a wrong or unpublished link is caught first
+        return cache_model(url)
+
     def set_model(self, text: str) -> dict:
         """Check the link (or links) pasted on the page, then remember them."""
         urls = split_model_urls(text)
-        models = [probe_model(url) for url in urls]
-        for url, details in zip(urls, models):
+        checked = [probe_model(url) for url in urls]
+        # refresh=True: pasting the link is also how a re-trained model replaces
+        # the copy already on this computer.
+        models = [cache_model(url, refresh=True) for url in urls]
+        for url, details in zip(urls, checked):
             self._checked[url] = details
         try:
             set_env_value("TM_MODEL_URL", ",".join(urls))
@@ -412,8 +602,10 @@ class Lens:
     ) -> dict:
         """Write the photo next to the app and file a row in Supabase.
 
-        Mirrors what a drone mission does, so a phone sighting shows up in the
-        Sightings tab beside the aerial ones.
+        If Supabase cannot be reached the row waits in `pending_sightings/`
+        (see outbox.py) and is retried until it gets through, so a field trip
+        with no signal loses nothing. Mirrors what a drone mission does, so a
+        phone sighting shows up in the Sightings tab beside the aerial ones.
         """
         data, mime_type = decode_image(data)
 
@@ -466,8 +658,8 @@ class Lens:
             absolute_altitude_m=float(altitude_m or 0.0),
             relative_altitude_m=0.0,
         )
-        store = SightingStore(settings)
-        try:
+        if settings.dry_run:
+            store = SightingStore(settings)
             photo_url = store.upload_photo(target, mime_type, "Phone lens")
             row = store.save_sighting(
                 sighting=found,
@@ -476,18 +668,37 @@ class Lens:
                 photo_path=target,
                 waypoint_name="Phone lens",
             )
-        except Exception as exc:  # noqa: BLE001 - SupabaseSetupError and friends
+            return {
+                "ok": True,
+                "queued": False,
+                "pending": outbox.pending_count(),
+                "photo_file": target.name,
+                "photo_url": photo_url,
+                "dry_run": True,
+                "row": row,
+            }
+
+        # Write the record first: if Supabase is unreachable, or the app is
+        # closed during the upload, the sighting is still on this computer and
+        # goes up by itself later.
+        try:
+            record_id = outbox.stage(found, position, target, mime_type, "Phone lens")
+        except OSError as exc:
             raise LensError(
-                f"{exc}\nThe photo was still kept on this computer: {target}",
-                status=502,
+                f"The photo was kept, but the waiting list could not be written: {exc}\n"
+                f"Photo: {target}",
+                status=500,
             ) from exc
 
+        outbox.flush(settings, wait=False)
         return {
             "ok": True,
+            "queued": outbox.is_pending(record_id),
+            "pending": outbox.pending_count(),
             "photo_file": target.name,
-            "photo_url": photo_url,
-            "dry_run": settings.dry_run,
-            "row": row,
+            "photo_url": None,
+            "dry_run": False,
+            "row": None,
         }
 
 
@@ -502,6 +713,10 @@ __all__ = [
     "category_for_label",
     "decode_image",
     "lens",
+    "cache_model",
+    "cached_model",
+    "download_model",
+    "model_file",
     "normalise_model_url",
     "probe_model",
     "sniff_mime",

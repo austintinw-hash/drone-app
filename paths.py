@@ -36,3 +36,7 @@ ENV_FILE = APP_DIR / ".env"
 ENV_EXAMPLE = BUNDLE_DIR / ".env.example"
 WEBUI_DIR = BUNDLE_DIR / "webui"
 SAMPLE_PHOTOS = APP_DIR / "sample_photos"
+
+# The lens serves the Teachable Machine files itself, so a phone needs no
+# internet. The first use of a link copies them here.
+LENS_MODELS = APP_DIR / "lens_models"

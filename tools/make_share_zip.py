@@ -43,6 +43,7 @@ SHARE: tuple[str, ...] = (
     "paths.py",
     "webapp.py",
     "lens.py",
+    "outbox.py",
     "update.py",
     "certificate.py",
     "VERSION",

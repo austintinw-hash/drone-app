@@ -46,9 +46,10 @@ from flask import (
 )
 
 import access
+import outbox
 import update
 from config import MODE_MOCK, MODE_REAL, ConfigError, Settings, set_env_value
-from lens import LensError, lens
+from lens import LensError, lens, model_file
 from mission import run_checks, run_mission
 from paths import APP_DIR, BUNDLE_DIR, ENV_EXAMPLE, ENV_FILE, SAMPLE_PHOTOS, WEBUI_DIR
 from storage import SightingStore, SupabaseSetupError
@@ -524,6 +525,29 @@ def lens_page():
     return send_from_directory(UI_DIR, "lens.html")
 
 
+@app.get("/lens-model/<model_id>/<path:filename>")
+def lens_model_file(model_id: str, filename: str):
+    """Serve a model's files from this computer instead of Google.
+
+    The first time a link is used its files are copied into `lens_models/`;
+    after that the phone loads them from here, so recognising still works when
+    the phone has no internet. Only a known model id and a plain file name can
+    be asked for - nothing outside the cache folder is reachable.
+    """
+    path = model_file(model_id, filename)
+    if path is None:
+        abort(404)
+    response = send_file(
+        path,
+        mimetype="application/json" if filename.endswith(".json") else "application/octet-stream",
+        conditional=True,
+    )
+    # A model changes only when the team re-pastes the link, and nothing here
+    # is secret, so the phone may keep it for a day.
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
 @app.get("/api/health")
 def health():
     return jsonify(ok=True, running=hub.state["running"], job=hub.state["job"])
@@ -727,6 +751,7 @@ def lens_info():
             else {}
         ),
     }
+    payload["pending"] = outbox.pending_count()
     try:
         payload.update(lens.info(_fresh_settings()))
     except ConfigError as exc:
@@ -808,7 +833,18 @@ def lens_save():
 
     sighting = data.get("sighting") or {}
     species = sighting.get("label") or sighting.get("species_name") or "the sighting"
-    hub.publish({"kind": "log", "text": f"[lens] saved {species} to the survey"})
+    if result.get("queued"):
+        hub.publish(
+            {
+                "kind": "log",
+                "text": (
+                    f"[lens] kept {species} on this computer; "
+                    f"{result.get('pending', 1)} waiting to upload"
+                ),
+            }
+        )
+    else:
+        hub.publish({"kind": "log", "text": f"[lens] saved {species} to the survey"})
     return jsonify(result)
 
 
@@ -970,6 +1006,44 @@ def _serve_https(host: str, port: int, leaf, key) -> None:
         print(f"  note         : https on port {port} did not start ({exc})", flush=True)
 
 
+# ===================================================================== #
+#  Sightings saved without internet (see outbox.py)
+# ===================================================================== #
+OUTBOX_RETRY_S = 30
+_outbox_started = False
+
+
+def _start_outbox() -> None:
+    """One retry thread for the whole app, started once."""
+    global _outbox_started
+    if _outbox_started:
+        return
+    _outbox_started = True
+    threading.Thread(target=_outbox_loop, name="outbox", daemon=True).start()
+
+
+def _outbox_loop() -> None:
+    """Keep trying the waiting sightings until Supabase takes them."""
+    last = ""
+    while True:
+        note = ""
+        try:
+            result = outbox.flush(_fresh_settings())
+            if result["sent"]:
+                note = f"uploaded {result['sent']} sighting(s) that were waiting"
+            elif result["left"] and result["errors"]:
+                note = (
+                    f"{result['left']} sighting(s) still waiting: "
+                    + str(result["errors"][0]).splitlines()[0]
+                )
+        except Exception as exc:  # noqa: BLE001 - the retry must never die
+            note = f"will try again: {str(exc).splitlines()[0]}"
+        if note and note != last:
+            print(f"  [outbox] {note}", flush=True)
+        last = note
+        time.sleep(OUTBOX_RETRY_S)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Browser interface for the drone survey app.")
     parser.add_argument(
@@ -1054,6 +1128,9 @@ def main(argv: list[str] | None = None) -> int:
         _fresh_settings()
     except ConfigError as exc:
         print(f"\nConfiguration problem:\n{exc}\n", flush=True)
+
+    # Sightings saved offline are retried even if nobody opens the page.
+    _start_outbox()
 
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()

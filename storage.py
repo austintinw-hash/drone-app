@@ -149,8 +149,15 @@ class SightingStore:
         position: Position,
         photo_path: Path,
         waypoint_name: str,
+        captured_at: str | None = None,
+        dedupe_by_photo_file: bool = False,
     ) -> dict:
-        """Insert one row describing what was seen, and where."""
+        """Insert one row describing what was seen, and where.
+
+        `dedupe_by_photo_file` is for a retry from the waiting list. The local
+        photo name is unique, so a row that was already written (even if its
+        answer never arrived) is found instead of being inserted again.
+        """
         row = {
             "species_name": sighting.species_name,
             "description": sighting.description,
@@ -162,10 +169,23 @@ class SightingStore:
             "waypoint_name": waypoint_name,
             "photo_file": Path(photo_path).name,
         }
+        if captured_at:
+            # A sighting uploaded later still belongs at the time it was found.
+            row["captured_at"] = captured_at
 
         if self.settings.dry_run:
             print(f"  [dry run] would insert into '{self.settings.supabase_table}': {row}", flush=True)
             return row
+
+        if dedupe_by_photo_file:
+            existing = self._row_for_photo(Path(photo_path).name)
+            if existing:
+                print(
+                    f"  [supabase] '{sighting.species_name}' is already saved; "
+                    "keeping one row",
+                    flush=True,
+                )
+                return existing
 
         try:
             response = self.client.table(self.settings.supabase_table).insert(row).execute()
@@ -179,6 +199,21 @@ class SightingStore:
             flush=True,
         )
         return saved
+
+    def _row_for_photo(self, filename: str) -> dict | None:
+        """The row already stored for this local photo, if there is one."""
+        try:
+            response = (
+                self.client.table(self.settings.supabase_table)
+                .select("id, photo_file")
+                .eq("photo_file", filename)
+                .limit(1)
+                .execute()
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise SupabaseSetupError(self._table_hint(exc)) from exc
+        rows = list(getattr(response, "data", None) or [])
+        return rows[0] if rows else None
 
     # --------------------------------------------------------------- #
     #  Helpers

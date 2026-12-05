@@ -40,7 +40,7 @@ COOKIE_DAYS = 30
 # What a device on the network may use: the lens page and the things it loads.
 # Everything else - flights, settings, the gallery, stored photos - stays local.
 REMOTE_PATHS = ("/lens", "/favicon.ico", "/trust.crt")
-REMOTE_PREFIXES = ("/ui/", "/api/lens/")
+REMOTE_PREFIXES = ("/ui/", "/api/lens/", "/lens-model/")
 
 # Loopback addresses that mean "the computer this is running on".
 _LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}

@@ -25,6 +25,9 @@
   const SCAN_INTERVAL_MS = 250; // how often the live camera is looked at
   const SMOOTHING = 0.55; // how much of the previous scores to keep
   const SURE_ENOUGH = 0.55; // below this the page says "not sure" out loud
+  const CONFIDENCE_FLOOR = 0.35; // a frame weaker than this does not vote
+  const VOTE_WINDOW = 5; // frames remembered: about a second at four a second
+  const VOTE_NEEDED = 3; // frames that must agree before the name changes
   const MAX_EDGE = 1024; // pixels, long side - keeps a saved frame ~150 KB
   const QUALITY = 0.82;
   const SNAPSHOT_HOLD_MS = 1600;
@@ -47,6 +50,8 @@
     paused: false,
     loading: false,
     scores: null,
+    votes: [], // the last few frames' winners, for the majority vote
+    label: null, // the name on screen, which only changes on a majority
     timer: null,
     holdTimer: null,
     lastFrame: null,
@@ -323,6 +328,8 @@
     rememberCamera(deviceId);
     state.deviceId = deviceId;
     state.scores = null; // scores from the old camera do not belong to this one
+    state.votes = [];
+    state.label = null;
     chip("busy", "switching camera");
     stopCamera();
     await startCamera(deviceId);
@@ -365,7 +372,7 @@
     // Both models look at the same picture; the answer is the class either of
     // them is most sure about, so one model cannot veto the other.
     const best = new Map();
-    for (const model of state.models.lengths) {
+    for (const model of state.models) {
       const predictions = await model.predict(input);
       for (const entry of predictions) {
         const before = best.get(entry.className);
@@ -400,14 +407,16 @@
     try {
       // tmImage.load wants the two files, not the folder. Every model on the
       // list is loaded, so all of them answer each picture.
-      state.models.lengths = [];
+      state.models = [];
       for (const one of wanted) {
-        const base = one.model_url;
-        state.models.lengths.push(await tmImage.load(`${base}model.json`, `${base}metadata.json`));
+        // The server hands out its own copy of the model files, so the phone
+        // needs no internet; an older answer still has a Google model_url.
+        const base = one.load_url || one.model_url;
+        state.models.push(await tmImage.load(`${base}model.json`, `${base}metadata.json`));
       }
     } catch (error) {
       state.loading = false;
-      state.models.lengths = [];
+      state.models = [];
       chip("error", "model failed");
       el.stageMsg.textContent = "";
       answerBox(
@@ -420,6 +429,8 @@
     }
     state.loading = false;
     state.scores = null;
+    state.votes = []; // a new model has new classes: forget the old vote
+    state.label = null;
     setPaused(false);
     // Only clear the line under the camera when there really is a live picture;
     // otherwise it was telling the person why they have to tap instead.
@@ -427,7 +438,7 @@
     el.snapButton.disabled = false;
     chip(state.live ? "live" : "ready", state.live ? "watching" : "photo mode");
     const count = state.info.labels ? state.info.labels.length : "?";
-    const from = state.models.lengths.length > 1 ? ` from ${state.models.lengths.length} models` : "";
+    const from = state.models.length > 1 ? ` from ${state.models.length} models` : "";
     el.quota.textContent = `${count} classes${from} · runs on this phone`;
     hint(
       "Point the camera at a plant or animal. The name under it updates by itself."
@@ -485,29 +496,88 @@
       .sort((a, b) => b.probability - a.probability);
   }
 
-  function render(predictions) {
+  function votedLabel(current) {
+    // A short majority vote: a name only replaces the one on screen after most
+    // of the last few frames agreed on it, so one odd frame cannot repaint it.
+    const counts = new Map();
+    for (const name of state.votes) {
+      if (name) counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    let winner = null;
+    let agreed = 0;
+    for (const [name, count] of counts) {
+      if (count > agreed) {
+        winner = name;
+        agreed = count;
+      }
+    }
+    const clear = [...counts.values()].reduce((sum, count) => sum + count, 0);
+    const unclear = state.votes.length - clear;
+    if (unclear >= VOTE_NEEDED) return null; // nothing convincing for long enough
+    if (winner === current) return current; // already showing the winner
+    const currentVotes = current ? counts.get(current) || 0 : 0;
+    // A change needs a real majority, not just one frame more than the name on
+    // screen: two classes alternating frame by frame could otherwise still
+    // repaint every frame. Leading by two frames is what makes it hold still.
+    if (winner && agreed >= VOTE_NEEDED && agreed > currentVotes + 1) return winner;
+    // Before a full window exists there is nothing to wait for: show the first
+    // answer rather than a blank for half a second.
+    if (current === null && winner && state.votes.length < VOTE_NEEDED) return winner;
+    return current; // too close to call: keep the name that is already there
+  }
+
+  function render(predictions, instant = false) {
     if (!predictions || !predictions.length) return;
     const ranked = smooth(predictions);
     const top = ranked[0];
-    const category = categoryOf(top.className);
-    const sure = top.probability >= SURE_ENOUGH;
+    const score = new Map(ranked.map((entry) => [entry.className, entry.probability]));
+    // A class the model is barely sure about is not a sighting: it does not
+    // vote, and on its own it shows "Not sure" rather than a guess.
+    const candidate = top.probability >= CONFIDENCE_FLOOR ? top.className : null;
+
+    if (instant) {
+      state.votes = [];
+      state.label = candidate;
+    } else {
+      state.votes.push(candidate);
+      while (state.votes.length > VOTE_WINDOW) state.votes.shift();
+      state.label = votedLabel(state.label);
+    }
+
+    const label = state.label;
+    const showing = label !== null;
+    const probability = showing ? score.get(label) || 0 : top.probability;
+    const category = showing ? categoryOf(label) : "none";
+    const sure = showing && probability >= SURE_ENOUGH;
 
     el.answerEmpty.classList.add("hidden");
     el.answerBody.classList.remove("hidden");
-    el.species.textContent = top.className;
-    el.category.textContent = category === "none" ? "not in the model" : category;
+    el.species.textContent = showing ? label : "Not sure";
+    el.category.textContent = showing
+      ? category === "none"
+        ? "not in the model"
+        : category
+      : "too close to call";
     el.category.className = `tag ${category === "none" ? "none" : category}`;
-    el.modelLine.textContent = `${Math.round(top.probability * 100)}% sure`;
-    el.fill.style.width = `${Math.round(top.probability * 100)}%`;
+    el.modelLine.textContent = showing
+      ? `${Math.round(probability * 100)}% sure`
+      : "no clear answer";
+    el.fill.style.width = `${Math.round(probability * 100)}%`;
     el.meter.className = `meter ${category === "none" ? "none" : category}`;
 
-    if (category === "none") {
+    if (!showing) {
+      el.answer.className = "answer unsure";
+      el.desc.textContent =
+        top.probability < CONFIDENCE_FLOOR
+          ? "Nothing is clear enough yet — move closer, fill the picture with it, and hold still."
+          : "The picture keeps changing — hold still for a moment.";
+    } else if (category === "none") {
       el.answer.className = "answer none";
       el.desc.textContent = "Nothing from your picture folders — this is the 'other' class.";
     } else if (sure) {
       el.answer.className = "answer done";
-      el.desc.textContent = `Your model is ${Math.round(top.probability * 100)}% sure this is ${article(
-        top.className
+      el.desc.textContent = `Your model is ${Math.round(probability * 100)}% sure this is ${article(
+        label
       )}.`;
     } else {
       el.answer.className = "answer unsure";
@@ -515,7 +585,10 @@
     }
 
     // The runners-up, so a wrong guess is visible as a close call.
-    const others = ranked.slice(1, 4).filter((entry) => entry.probability >= 0.08);
+    const others = ranked
+      .filter((entry) => entry.className !== label)
+      .slice(0, 3)
+      .filter((entry) => entry.probability >= 0.08);
     el.others.hidden = others.length === 0;
     el.others.innerHTML = others
       .map(
@@ -526,7 +599,8 @@
       )
       .join("");
 
-    state.last = { label: top.className, confidence: round2(top.probability) };
+    // Only what is on screen can be saved, so the row and the photo agree.
+    state.last = showing ? { label, confidence: round2(probability) } : null;
     el.snapButton.disabled = false;
   }
 
@@ -570,7 +644,7 @@
   el.file.addEventListener("change", async () => {
     const file = el.file.files && el.file.files[0];
     el.file.value = ""; // so the same photo can be taken twice
-    if (!file || !state.models.lengths.length) return;
+    if (!file || !state.models.length) return;
     chip("busy", "looking");
     try {
       const bitmap = await createImageBitmap(file);
@@ -585,7 +659,7 @@
       });
       const predictions = await predictAll(image);
       state.scores = null;
-      render(predictions);
+      render(predictions, true); // one photo, one frame: no vote to wait for
       el.snap.src = dataUrl;
       el.snap.classList.remove("hidden");
       clearTimeout(state.holdTimer);
@@ -665,11 +739,19 @@
         position: where,
       });
       el.snapText.textContent = "Saved ✓";
-      hint(
-        result.dry_run
-          ? `Dry run: ${result.photo_file} was kept on the computer, nothing went to Supabase.`
-          : `Saved ${state.last.label} to the survey (${result.photo_file}).`
-      );
+      if (result.queued) {
+        hint(
+          `Saved ${state.last.label} on this computer — it will upload by itself when ` +
+            `the connection is back (${result.pending} waiting). If it keeps waiting, ` +
+            "the app window says why."
+        );
+      } else {
+        hint(
+          result.dry_run
+            ? `Dry run: ${result.photo_file} was kept on the computer, nothing went to Supabase.`
+            : `Saved ${state.last.label} to the survey (${result.photo_file}).`
+        );
+      }
     } catch (error) {
       hint(readable(error.message), true);
       el.snapText.textContent = buttonText;
@@ -716,7 +798,12 @@
       el.setupNote.textContent = `Found it: ${result.class_count} classes (${result.labels
         .slice(0, 4)
         .join(", ")}${result.labels.length > 4 ? ", …" : ""}).`;
-      state.info = { ...state.info, model_url: result.model_url, labels: result.labels };
+      state.info = {
+        ...state.info,
+        model_url: result.model_url,
+        models: result.models || [],
+        labels: result.labels,
+      };
       el.setup.hidden = true;
       await loadModel();
     } catch (error) {
@@ -749,10 +836,14 @@
       showSetup(info.error || "Paste the link to your model.");
     }
 
-    await startCamera(rememberedCamera());
+    // The camera and the model are independent: a slow camera, or a permission
+    // prompt nobody has answered yet, must not hold up the recogniser.
+    const camera = startCamera(rememberedCamera());
     if (info.ready) {
       await loadModel();
-    } else if (!state.live) {
+    }
+    await camera;
+    if (!info.ready && !state.live) {
       hint(
         info.https_url
           ? "Install the certificate once (link above): the secure page gives live video."

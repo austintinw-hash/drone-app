@@ -157,6 +157,24 @@ Train it once, then paste the link on the /lens page:
 
 The link is remembered as TM_MODEL_URL in .env, so it is only pasted once.
 
+The model files themselves are copied from Google into lens_models/ the first
+time a link is used, and after that this app serves them - so the phone still
+recognises on a field trip with no signal. Paste the link again after
+training a model again to replace the copy; deleting lens_models/ is harmless,
+it is downloaded again the next time.
+
+The name on screen is not repainted every frame: a class must be the best guess
+in three of the last five frames, at least 35% sure, and lead the name showing
+by more than one frame before it takes over, so it does not flicker. Point at
+nothing recognisable and it says "Not sure" instead of guessing.
+
+A sighting saved while the internet is down is kept on this computer: the photo
+in captured_photos/ and one small record in pending_sightings/. The app retries
+every 30 seconds, and again on the next save, and deletes the record once
+Supabase has the row. Each retry checks the photo file name first, so a lost
+reply cannot turn one sighting into two rows. Do not delete pending_sightings/
+by hand - those are real findings waiting to go up.
+
 This project's models (already in .env, both run at once):
 
     https://teachablemachine.withgoogle.com/models/fkRq0WVDv/

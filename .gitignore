@@ -12,6 +12,15 @@ dist/
 build/
 captured_photos/
 
+# Sightings found while the internet was away: small JSON records that are
+# deleted as soon as Supabase takes the row. Never delete by hand - that is the
+# finding itself.
+pending_sightings/
+
+# Model files copied from Teachable Machine the first time a link is used,
+# so the phone lens needs no internet. Downloaded again if deleted.
+lens_models/
+
 # Logs from flights, builds and the simulator
 *.log
 logs/

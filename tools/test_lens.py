@@ -31,10 +31,12 @@ import json
 import pathlib
 import sys
 import tempfile
+from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import lens as lens_module  # noqa: E402
+import outbox as outbox_module  # noqa: E402
 import webapp  # noqa: E402
 from config import Settings  # noqa: E402
 
@@ -64,6 +66,57 @@ def fake_probe(url: str) -> dict:
         "image_size": 224,
         "trainer": "test",
     }
+
+
+def fake_fetch(url: str, limit: int = 2 * 1024 * 1024) -> bytes:
+    """The files a published model serves, without the network."""
+    if url.endswith("/metadata.json"):
+        return json.dumps({"labels": LABELS, "imageSize": 224, "tmVersion": "test"}).encode()
+    if url.endswith("/model.json"):
+        # The real files use "./model.weights.bin", so the test does too.
+        return json.dumps(
+            {"weightsManifest": [{"paths": ["./model.weights.bin"], "weights": []}]}
+        ).encode()
+    if url.endswith("model.weights.bin"):
+        return b"\x00" * 128
+    raise AssertionError(f"unexpected fetch: {url}")
+
+
+class FakeSupabase:
+    """Only the two chains save_sighting uses, enough to prove dedupe."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+        self.inserts = 0
+        self._mode = ""
+
+    def table(self, name):
+        return self
+
+    def select(self, columns):
+        self._mode = "select"
+        return self
+
+    def insert(self, row):
+        self._mode = "insert"
+        self._payload = row
+        return self
+
+    def eq(self, column, value):
+        self._where = (column, value)
+        return self
+
+    def limit(self, number):
+        return self
+
+    def execute(self):
+        if self._mode == "insert":
+            self.inserts += 1
+            saved = {"id": len(self.rows) + 1, **self._payload}
+            self.rows.append(saved)
+            return SimpleNamespace(data=[saved])
+        column, value = self._where
+        return SimpleNamespace(data=[row for row in self.rows if row.get(column) == value][:1])
 
 
 def make_client(settings: Settings):
@@ -124,21 +177,71 @@ def test_links() -> None:
     check("an empty label is none", lens_module.category_for_label("") == "none")
 
 
+def test_duplicate_protection() -> None:
+    """A retry after an answer that never arrived must not add a second row."""
+    print("a retry cannot insert the same sighting twice")
+    from drone import Position
+    from storage import SightingStore
+    from vision import Sighting
+
+    settings = Settings(
+        gemini_api_key="test-key",
+        supabase_url="https://example.supabase.co",
+        supabase_key="test-key",
+        photo_dir=tempfile.gettempdir(),
+        dry_run=False,
+    )
+    store = SightingStore(settings)
+    fake = FakeSupabase()
+    store._client = fake
+    store._bucket_checked = True
+
+    sighting = Sighting(
+        found=True, category="plant", species_name="Rose", description="a rose"
+    )
+    position = Position(
+        latitude_deg=47.0, longitude_deg=8.0, absolute_altitude_m=400.0, relative_altitude_m=0.0
+    )
+    photo = pathlib.Path(tempfile.gettempdir()) / "20260101_120000_lens.png"
+    row = dict(
+        sighting=sighting,
+        photo_url="https://example.supabase.co/photo.png",
+        position=position,
+        photo_path=photo,
+        waypoint_name="Phone lens",
+        dedupe_by_photo_file=True,
+    )
+
+    first = store.save_sighting(**row)
+    second = store.save_sighting(**row)
+    check("the first save inserts one row", fake.inserts == 1, str(fake.inserts))
+    check("a retry inserts nothing", fake.inserts == 1, str(fake.inserts))
+    check("and gets the row already there", second.get("id") == first.get("id"), str(second))
+
+
 def test_offline() -> int:
     print("phone lens page")
     # Two things are replaced below; put the real ones back afterwards, or the
     # --online checks would be talking to the stand-in and "prove" nothing.
     real_probe, real_set_env = lens_module.probe_model, lens_module.set_env_value
+    real_fetch, real_cache = lens_module._fetch, lens_module.MODEL_CACHE_DIR
+    real_outbox_store, real_pending = outbox_module.SightingStore, outbox_module.PENDING_DIR
 
     try:
         return _offline_body()
     finally:
         lens_module.probe_model, lens_module.set_env_value = real_probe, real_set_env
+        lens_module._fetch, lens_module.MODEL_CACHE_DIR = real_fetch, real_cache
+        outbox_module.SightingStore, outbox_module.PENDING_DIR = real_outbox_store, real_pending
 
 
 def _offline_body() -> int:
     with tempfile.TemporaryDirectory() as workspace:
-        photo_dir = pathlib.Path(workspace)
+        photo_dir = pathlib.Path(workspace) / "photos"
+        photo_dir.mkdir()
+        lens_module.MODEL_CACHE_DIR = pathlib.Path(workspace) / "lens_models"
+        lens_module._fetch = fake_fetch
+        outbox_module.PENDING_DIR = pathlib.Path(workspace) / "pending_sightings"
         settings = Settings(
             gemini_api_key="test-key",
             supabase_url="https://example.supabase.co",
@@ -195,6 +298,18 @@ def _offline_body() -> int:
 
         script = client.get("/ui/lens.js").get_data(as_text=True)
         styles = client.get("/ui/lens.css").get_data(as_text=True)
+        check("a weak frame does not vote", "CONFIDENCE_FLOOR" in script)
+        check(
+            "a ./ weights path is a plain file name",
+            lens_module._clean_model_file("./model.weights.bin") == "model.weights.bin",
+            lens_module._clean_model_file("./model.weights.bin"),
+        )
+        check(
+            "a weights path outside the folder is still refused",
+            lens_module._clean_model_file("../secret.bin") == "",
+        )
+        check("the name needs a majority of frames", "VOTE_NEEDED" in script)
+        check("the page loads the server's copy of the model", "one.load_url || one.model_url" in script)
         check("the page can ask which cameras exist", "enumerateDevices" in script)
         check("it can switch to one by id", "deviceId: { exact: wanted }" in script)
         check("one camera means no picker", "inputs.length < 2" in script)
@@ -259,12 +374,65 @@ def _offline_body() -> int:
         )
         check("no photo was needed to do that", not list(photo_dir.iterdir()))
 
+        print("the model files are served by this app")
+        check(
+            "both models have a local address",
+            [one.get("load_url") for one in answer.get("models") or []
+             ] == ["/lens-model/AbCdEf123/", "/lens-model/Zz9Yy8Xx7/"],
+            str([one.get("load_url") for one in answer.get("models") or []]),
+        )
+        served = client.get("/lens-model/AbCdEf123/metadata.json")
+        served_body = served.get_data()
+        check("the page can load the class names", served.status_code == 200, str(served.status_code))
+        check("and they are the model's own", b"American robin" in served_body)
+        served.close()  # Windows keeps a served file locked until the response ends
+        weights = client.get("/lens-model/AbCdEf123/model.weights.bin")
+        weights_body = weights.get_data()
+        check(
+            "the weights are served too",
+            weights.status_code == 200 and len(weights_body) == 128,
+            f"{weights.status_code}, {len(weights_body)} bytes",
+        )
+        weights.close()
+        check(
+            "an unknown file in a model folder is refused",
+            client.get("/lens-model/AbCdEf123/secret.txt").status_code == 404,
+        )
+        check(
+            "a path outside the model folder is refused",
+            client.get("/lens-model/AbCdEf123/..%2F..%2Fsecret.txt").status_code == 404,
+        )
+        check(
+            "a made-up model id is refused",
+            client.get("/lens-model/not-a-model/model.json").status_code == 404,
+        )
+
         fresh.info_patched = True
         settings.tm_model_url = MODEL
         info = client.get("/api/lens/info").get_json()
         check("info is ready now", info.get("ready") is True, str(info))
         check("info names the classes", info.get("labels") == LABELS, str(info.get("labels")))
         check("info gives the model folder", info.get("model_url") == MODEL)
+
+        print("with no internet at all")
+        # The files are already on disk, so neither Google nor the probe may be
+        # needed: a new Lens and a dead network must still answer ready.
+        lens_module.probe_model = lambda url: (_ for _ in ()).throw(
+            lens_module.LensError("No internet.", 502)
+        )
+        lens_module._fetch = lambda url, limit=0: (_ for _ in ()).throw(OSError("offline"))
+        offline = lens_module.Lens()
+        webapp.lens = offline
+        info = client.get("/api/lens/info").get_json() or {}
+        check("the copy on disk is enough", info.get("ready") is True, str(info.get("error")))
+        check(
+            "and still points the page at this app",
+            (info.get("models") or [{}])[0].get("load_url") == "/lens-model/AbCdEf123/",
+            str(info.get("models")),
+        )
+        offline_weights = client.get("/lens-model/AbCdEf123/model.weights.bin")
+        check("the files still load with no internet", offline_weights.status_code == 200)
+        offline_weights.close()
 
         print("the page does not call Gemini any more")
         response = client.post("/api/lens", json={"image": data_url(PNG)})
@@ -358,6 +526,57 @@ def _offline_body() -> int:
             f"{response.status_code} {(response.get_json() or {}).get('error')!r}",
         )
 
+        print("a sighting saved with no internet")
+        real_store = outbox_module.SightingStore
+
+        class OfflineStore:
+            def __init__(self, settings):
+                raise RuntimeError("no internet")
+
+        outbox_module.SightingStore = OfflineStore
+        response = client.post(
+            "/api/lens/save",
+            json={
+                "image": data_url(PNG),
+                "sighting": {"label": "Rose", "confidence": 0.8},
+                "position": {"latitude": 47.4, "longitude": 8.5, "altitude_m": 1.0},
+            },
+        )
+        waiting = response.get_json() or {}
+        check("the photo is accepted anyway", response.status_code == 200, str(response.status_code))
+        check("the page is told it is waiting", waiting.get("queued") is True, str(waiting))
+        check("one sighting is waiting", waiting.get("pending") == 1, str(waiting.get("pending")))
+        check(
+            "the photo is still on this computer",
+            (photo_dir / str(waiting.get("photo_file"))).is_file(),
+            str(waiting.get("photo_file")),
+        )
+
+        class OnlineStore:
+            rows: list[dict] = []
+
+            def __init__(self, settings):
+                pass
+
+            def upload_photo(self, photo, mime_type, waypoint_name):
+                return "https://example.supabase.co/photo.png"
+
+            def save_sighting(self, **row):
+                OnlineStore.rows.append(row)
+                return {"id": 1, "species_name": row["sighting"].species_name}
+
+        outbox_module.SightingStore = OnlineStore
+        result = outbox_module.flush(live)
+        check("it uploads when the connection returns", result["sent"] == 1, str(result))
+        check("the waiting list is empty", outbox_module.pending_count() == 0, str(result))
+        check("the row reaches Supabase once", len(OnlineStore.rows) == 1, str(OnlineStore.rows))
+        check(
+            "it keeps the time the sighting was found",
+            bool(OnlineStore.rows and OnlineStore.rows[0].get("captured_at")),
+            str(OnlineStore.rows),
+        )
+        outbox_module.SightingStore = real_store
+
     return 0
 
 
@@ -388,6 +607,12 @@ def test_access() -> None:
     """Who may open the app: this computer, or a phone with the key."""
     print("who may open the app")
     import access  # imported here so the path setup above has already run
+
+    check(
+        "the model files are part of the lens a phone may use",
+        access.route_allowed("/lens-model/AbCdEf123/model.json"),
+        "a phone would be locked out of the model",
+    )
 
     access.configure("test-key-123")
     remote = {"REMOTE_ADDR": "192.168.1.50"}
@@ -535,6 +760,7 @@ def test_phone_https() -> None:
     real_run = webapp.app.run
     real_https = webapp._start_https
     real_token = webapp._access_token
+    real_outbox = webapp._start_outbox
     bound: dict = {}
 
     def fake_run(**options):
@@ -543,6 +769,7 @@ def test_phone_https() -> None:
     webapp.app.run = fake_run
     webapp._start_https = lambda args, port, host: 0
     webapp._access_token = lambda: ""
+    webapp._start_outbox = lambda: None
     try:
         webapp.main(["--https", "--no-browser", "--port", "8171"])
         check(
@@ -561,6 +788,7 @@ def test_phone_https() -> None:
         webapp.app.run = real_run
         webapp._start_https = real_https
         webapp._access_token = real_token
+        webapp._start_outbox = real_outbox
         # main() configured the app for its own run; put the test key back so
         # the phone checks below still have a key that works.
         access.configure("test-key-123")
@@ -696,6 +924,7 @@ def run(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     test_links()
+    test_duplicate_protection()
     test_offline()
     test_access()
     test_phone_https()

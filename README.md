@@ -171,15 +171,34 @@ unpublished model is refused with a sentence saying what to do - and then kept a
 Phones get the **phone lens and nothing else**. Starting a flight, changing settings, the gallery and the stored photos all answer only on this computer - even a phone holding the key gets a short "that page stays on the computer" page. The camera runs continuously: point the phone and the name under the picture keeps up by itself, about four times a second. If the phone has more than one camera, a **Camera** menu appears under the picture - pick one and the page remembers it next visit.
 The address now ends in `?k=...`: that is the key. A phone opens the lens page with it once, and the server swaps it for a cookie and redirects to plain `/lens`, so it does not sit in the address bar or in the browser history. The key lives in `.env` as `LENS_TOKEN`; delete that line to get a new one on the next start.
 
-The recogniser itself is served by this app (`webui/vendor/`), so the phone needs
-no CDN. Only the model files come from Google, and the browser caches them.
+The recogniser (`webui/vendor/`) and the model files are both served by this
+app, so the phone needs no internet at all. The first time a model link is used
+its files are copied from Google into `lens_models/` beside the app (a few
+megabytes per model); after that the page loads them from here, even on a field
+trip with no signal. Pasting the same link again replaces the copy, which is how
+a re-trained model is picked up. Deleting `lens_models/` is harmless - the next
+use downloads it again.
 
 - **Nothing is saved unless you tap Save to survey**, and a sighting needs a
   position. Photos are kept in `captured_photos/` as `..._lens.jpg` and the row
   goes into `sightings` with the waypoint name `Phone lens`, so a phone find sits
   in the same **Sightings** list as the aerial ones.
+- **If the internet is down, the sighting still waits for you.** The photo is
+  kept and one small record goes into `pending_sightings/`; the app retries by
+  itself every 30 seconds (and on the next save) until Supabase takes the row.
+  Before inserting a waiting sighting it asks whether that photo file already
+  has a row, so a reply that was lost on the way back cannot become a second
+  row. Nothing is sent in dry run, and the queue survives closing the app.
 - The model's class names become the species name in the database; the coloured
   tag (plant / animal / none) is worked out from the name, only for that column.
+
+The name is not repainted on every frame. A class has to be the model's best
+guess, at least 35% sure, in **three of the last five frames**, and must lead
+the name already on screen by more than one frame, before it takes over. So a
+single odd frame - or two classes alternating frame by frame - cannot make the
+answer flicker. A scene with nothing recognisable settles on
+**Not sure** instead of guessing, and only a name that is on screen can be
+saved.
 
 ---
 
@@ -195,9 +214,10 @@ time** - there is no switch to pick one:
 works on its own. The phone loads every model on the list, gives each picture to
 all of them, and shows whichever class any model is most sure about - so a model
 that does not know something cannot overrule the one that does. Each extra model
-is one more download the first time the page opens, so keep the list to the
-models you need. The browser caches them and the recogniser itself
-(`webui/vendor/`) is served by this app, so no CDN is needed.
+is one more download the first time the link is used, so keep the list to the
+models you need. Both are then served from `lens_models/` by this app, so the
+phone, the computer and the recogniser itself (`webui/vendor/`) need no CDN and
+no internet.
 
 Nine classes, 224 px photos - the common wildlife and native trees of Redmond,
 Washington:
@@ -503,6 +523,9 @@ station gets `tcp://127.0.0.1:5771`.
 | [`access.py`](access.py) | who may open the app: the key, the lens-only rule and the security headers |
 | `webui/lens.html` / `lens.js` / `lens.css` | the phone page: live camera or shutter, name underneath, model setup box |
 | `webui/vendor/` | TensorFlow.js and the Teachable Machine library, served locally (~1.7 MB) |
+| `lens_models/` | the model files copied from Teachable Machine the first time a link is used, so the lens needs no internet |
+| `pending_sightings/` | sightings found without internet, waiting to upload - each file is deleted as Supabase takes its row |
+| [`outbox.py`](outbox.py) | that waiting list: stage a sighting, retry it, never insert it twice |
 | [`tools/test_lens.py`](tools/test_lens.py) | checks the lens, the link handling and saving, without a real model |
 | [`tools/fetch_pictures.py`](tools/fetch_pictures.py) | recreates `pictures/<class>/` from Wikimedia Commons, with credits - nothing downloads until you run it |
 | [`tools/picture_rules.py`](tools/picture_rules.py) | the "is this photo really that class" rules `fetch_pictures.py` uses |
