@@ -60,6 +60,8 @@ SHARE: tuple[str, ...] = (
     "requirements-build.txt",
     # launch and build scripts
     "start_app.bat",
+    "start_sim.bat",
+    "stop_sim.bat",
     "build_exe.bat",
     "make_share_zip.bat",
     "DroneSurvey.spec",

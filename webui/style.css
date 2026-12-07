@@ -275,6 +275,11 @@ button { font: inherit; }
 .switch input:checked + .slider { background: rgba(55, 211, 155, 0.25); border-color: rgba(55,211,155,0.5); }
 .switch input:checked + .slider::after { transform: translateX(16px); background: var(--accent); }
 .switch-label { white-space: nowrap; }
+.switch.disabled { opacity: 0.5; cursor: not-allowed; }
+.sim-only-row { margin-top: 13px; }
+.sim-only-row .hint { margin-top: 5px; }
+.sim-only-row.disabled { opacity: 0.6; }
+.sim-only-row.disabled .switch { cursor: not-allowed; }
 
 .hint { color: var(--muted); font-size: 0.76rem; margin-top: 6px; line-height: 1.4; }
 .hint.center { text-align: center; margin-top: 9px; }

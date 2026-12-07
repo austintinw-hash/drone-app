@@ -116,8 +116,9 @@ class Mission:
         settings = self.settings
         drone = create_drone(settings)
         camera = create_camera(settings)
-        identifier = PlantAnimalIdentifier(settings)
-        store = SightingStore(settings)
+        # Simulator only never creates the Gemini or Supabase clients at all.
+        identifier = None if settings.sim_only else PlantAnimalIdentifier(settings)
+        store = None if settings.sim_only else SightingStore(settings)
 
         findings: list[dict] = []
         failures: list[str] = []
@@ -221,6 +222,37 @@ class Mission:
                 except CameraError as exc:
                     failures.append(f"waypoint {index} ({name}): camera problem - {exc}")
                     self._warn(str(exc))
+                    continue
+
+                if settings.sim_only:
+                    finding = {
+                        "waypoint": name,
+                        "species": "Not identified",
+                        "category": "none",
+                        "description": (
+                            "Simulator only - Gemini and Supabase were not used."
+                        ),
+                        "latitude": position.latitude_deg,
+                        "longitude": position.longitude_deg,
+                        "photo": str(photo.path),
+                        "url": "",
+                    }
+                    findings.append(finding)
+                    self.emit("finding", **finding)
+                    self.emit(
+                        "sighting",
+                        waypoint=name,
+                        index=index,
+                        total=total,
+                        species=finding["species"],
+                        category=finding["category"],
+                        description=finding["description"],
+                        latitude=position.latitude_deg,
+                        longitude=position.longitude_deg,
+                        altitude_m=round(position.absolute_altitude_m, 2),
+                        photo_url="",
+                        filename=photo.path.name,
+                    )
                     continue
 
                 # --- 2. upload it to Supabase --------------------------
@@ -394,7 +426,8 @@ class Mission:
                 await drone.close()
             except Exception as exc:  # noqa: BLE001 - closing must never hide the result
                 self._log(f"  (closing the drone connection reported: {exc})")
-            identifier.close()
+            if identifier is not None:
+                identifier.close()
 
         self.emit(
             "summary",
@@ -404,6 +437,7 @@ class Mission:
             aborted=aborted,
             photo_dir=str(Path(settings.photo_dir).resolve()),
             dry_run=settings.dry_run,
+            sim_only=settings.sim_only,
             mock=settings.is_mock,
             mission_end=settings.mission_end,
         )
@@ -489,6 +523,19 @@ async def run_checks(settings: Settings, emit=None) -> list[tuple[str, bool, str
         record("Camera", True, detail)
     except CameraError as exc:
         record("Camera", False, str(exc))
+
+    if settings.sim_only:
+        record("Gemini", True, "not used - simulator only")
+        record("Supabase", True, "not used - simulator only")
+        send(
+            "checks_done",
+            results=[
+                {"name": name, "ok": ok, "detail": detail}
+                for name, ok, detail in results
+            ],
+            everything_ok=all(ok for _, ok, _ in results),
+        )
+        return results
 
     # ---- 3 + 4. Gemini, checked with one real photo --------------------
     # The photo pipeline proves the key, the model AND the JSON parsing in a

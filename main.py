@@ -9,6 +9,7 @@ Run it like this:
     python main.py                 # fly the mission from your .env settings
     python main.py --check         # test drone + Gemini + Supabase, no flying
     python main.py --dry-run       # fly and identify, but write nothing to the cloud
+    python main.py --sim-only      # fly the simulator, no Gemini or Supabase
     python main.py --mode mock     # same as DRONE_MODE=mock in .env
     python main.py --list-connections
     python main.py --help
@@ -123,6 +124,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="do everything except writing photos and rows to Supabase",
     )
     parser.add_argument(
+        "--sim-only",
+        action="store_true",
+        help="fly a local simulator only: take photos, skip Gemini and Supabase",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="test the drone connection, the Gemini key and the Supabase setup, then stop",
@@ -158,6 +164,9 @@ def build_settings(args: argparse.Namespace) -> Settings:
         settings.mission_end = args.end
     if args.dry_run:
         settings.dry_run = True
+    if args.sim_only:
+        settings.sim_only = True
+    settings.validate_sim_only()
     return settings
 
 
@@ -208,7 +217,13 @@ def print_summary(result: MissionResult, settings: Settings) -> None:
 
     # Mock mode draws simple test pictures, which a vision model correctly
     # refuses to name - say so, otherwise "Not identified" looks like a bug.
-    if findings and all(item["category"] == "none" for item in findings):
+    if settings.sim_only:
+        print(
+            "\n  Simulator only: photos were kept on this computer; Gemini and "
+            "Supabase were not used.",
+            flush=True,
+        )
+    elif findings and all(item["category"] == "none" for item in findings):
         if settings.is_mock:
             print(
                 "\n  Every photo came back 'Not identified': mock mode draws plain "
@@ -225,7 +240,10 @@ def print_summary(result: MissionResult, settings: Settings) -> None:
             )
 
     print(f"\n  photos on this computer : {Path(settings.photo_dir).resolve()}", flush=True)
-    if settings.dry_run:
+    if settings.sim_only:
+        print("  Gemini                  : skipped (simulator only)", flush=True)
+        print("  Supabase                : skipped (simulator only)", flush=True)
+    elif settings.dry_run:
         print("  Supabase                : skipped (dry run)", flush=True)
     else:
         print(f"  Supabase table          : {supabase_dashboard_url(settings)}", flush=True)

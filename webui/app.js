@@ -460,8 +460,13 @@
   }
 
   function updateRunHint() {
-    const mode = currentMode() === "real" ? "real drone" : "mock drone";
-    const dry = $("#dry-run").checked ? " · dry run" : "";
+    const simOnly = $("#sim-only").checked;
+    const mode = simOnly
+      ? "simulator only"
+      : currentMode() === "real"
+        ? "real drone"
+        : "mock drone";
+    const dry = !simOnly && $("#dry-run").checked ? " · dry run" : "";
     const count = state.route.length;
     $("#run-hint").textContent = `${count} waypoint${count === 1 ? "" : "s"} · ${mode}${dry}`;
   }
@@ -568,6 +573,8 @@
     $("#connection").value = settings.connection || "";
     $("#takeoff").value = settings.takeoff_altitude_m ?? 10;
     $("#dry-run").checked = Boolean(settings.dry_run);
+    $("#sim-only").checked = Boolean(settings.sim_only);
+    syncSimOnly();
     state.route = (settings.waypoints || []).map((waypoint) => ({
       lat: Number(waypoint.lat),
       lon: Number(waypoint.lon),
@@ -603,6 +610,22 @@
       mode === "real"
         ? "Talks to a real autopilot (or a simulator) over MAVSDK."
         : "No hardware needed — flies a pretend route on this computer.";
+    syncSimOnly();
+  }
+
+  function syncSimOnly() {
+    const box = $("#sim-only");
+    const row = $("#sim-only-row");
+    const real = currentMode() === "real";
+    if (!real) box.checked = false;
+    box.disabled = !real;
+    row.classList.toggle("disabled", !real);
+    $("#sim-only-hint").textContent = real
+      ? "PX4 only — no Gemini, no Supabase; photos stay here."
+      : "Choose Real drone to use the simulator.";
+    $("#dry-run").disabled = box.checked;
+    $("#dry-run").closest(".switch").classList.toggle("disabled", box.checked);
+    if (box.checked) $("#dry-run").checked = false;
     updateRunHint();
   }
 
@@ -617,6 +640,7 @@
   );
 
   $("#dry-run").addEventListener("change", updateRunHint);
+  $("#sim-only").addEventListener("change", syncSimOnly);
   $("#takeoff").addEventListener("change", updateRunHint);
 
   $("#add-waypoint").addEventListener("click", () => {
@@ -645,6 +669,7 @@
         connection: $("#connection").value.trim(),
         takeoff_altitude_m: Number($("#takeoff").value) || 10,
         dry_run: $("#dry-run").checked,
+        sim_only: $("#sim-only").checked,
         waypoints: state.route,
       };
       const result = await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
@@ -669,6 +694,7 @@
       mode: currentMode(),
       connection: $("#connection").value.trim(),
       dry_run: $("#dry-run").checked,
+      sim_only: $("#sim-only").checked,
       takeoff_altitude_m: Number($("#takeoff").value) || 10,
       waypoints: state.route,
     };
@@ -829,6 +855,7 @@
           mode: currentMode(),
           connection: $("#connection").value.trim(),
           dry_run: $("#dry-run").checked,
+          sim_only: $("#sim-only").checked,
         }),
       });
       if (!result.ok) throw new Error("Could not start the checks.");
@@ -995,6 +1022,10 @@
     const snapshot = event.state || {};
     setRunning(Boolean(snapshot.running));
     if (snapshot.mode) setMode(snapshot.mode);
+    if (snapshot.running && snapshot.sim_only !== undefined) {
+      $("#sim-only").checked = Boolean(snapshot.sim_only);
+      syncSimOnly();
+    }
     pillForStatus(snapshot.status, snapshot.message);
     $("#stat-status-sub").textContent = snapshot.running
       ? snapshot.status || "running"

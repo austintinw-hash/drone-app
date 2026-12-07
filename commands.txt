@@ -171,9 +171,10 @@ nothing recognisable and it says "Not sure" instead of guessing.
 A sighting saved while the internet is down is kept on this computer: the photo
 in captured_photos/ and one small record in pending_sightings/. The app retries
 every 30 seconds, and again on the next save, and deletes the record once
-Supabase has the row. Each retry checks the photo file name first, so a lost
-reply cannot turn one sighting into two rows. Do not delete pending_sightings/
-by hand - those are real findings waiting to go up.
+Supabase has the row. Each retry checks the photo file name first and reuses a
+photo that is already uploaded, so a lost reply cannot turn one sighting into
+two rows or leave it waiting for ever. Do not delete pending_sightings/ by
+hand - those are real findings waiting to go up.
 
 This project's models (already in .env, both run at once):
 
@@ -213,9 +214,11 @@ is still inside DroneSurvey-share-20261031.zip.
  3. RUN FROM THE TERMINAL
 ======================================================================
 
-    PYTHON main.py --mode mock --dry-run    safest first run: no photos, no uploads
+    PYTHON main.py --mode mock --dry-run    mock flight, no Supabase writes
     PYTHON main.py --mode mock              pretend flight, real Gemini + Supabase
     PYTHON main.py --mode real --connection udp://:14540
+    PYTHON main.py --mode real --connection udp://:14540 --sim-only
+                                            PX4 only: photos stay here, no Gemini/Supabase
     PYTHON main.py --mode real --connection serial://COM3:57600
     PYTHON main.py --list-connections       what MAVSDK can see
     PYTHON main.py --waypoints "47.1,8.5,10,oak;47.2,8.6,12,moss"
@@ -234,7 +237,9 @@ is still inside DroneSurvey-share-20261031.zip.
         The one that matters before a real flight: link, GPS health,
         camera, Gemini, Supabase bucket and table.
 
-Real mode needs a camera command in .env, otherwise Camera is [FAIL]:
+Real mode needs a camera command in .env, otherwise Camera is [FAIL].
+For the PX4 simulator use the stand-in line in section 5; for real
+hardware add one of these:
 
     CAMERA_CAPTURE_COMMAND=rpicam-still --nopreview -o {output} --timeout 1500
     CAMERA_CAPTURE_COMMAND=gphoto2 --capture-image-and-download --force-overwrite --filename {output}
@@ -244,10 +249,185 @@ Real mode needs a camera command in .env, otherwise Camera is [FAIL]:
  5. FLIGHT IN A SIMULATOR (no hardware)
 ======================================================================
 
-PX4 (needs WSL or Docker on a Windows PC):
+The easy way - double-click (or run in a terminal):
+
+    start_sim.bat              start PX4 + QGC, wait until both answer
+    start_sim.bat --no-pause   same, without waiting after an error
+    stop_sim.bat               stop PX4, keep the container (asks first
+                               if QGroundControl is open)
+    stop_sim.bat --force       same, without the question
+    stop_sim.bat remove        stop PX4 and remove the container
+    stop_sim.bat remove --force     remove without the question
+
+The launcher checks more than a running process: PX4 must have opened
+port 18570 and QGC must own UDP 14550 before it reports ready. QGC is
+started only if it is not already open, and it runs on its own, so
+closing the launcher window leaves it open. start_sim.bat closes its
+window when it succeeds, and waits for a key only after an error
+(--no-pause skips that). stop_sim.bat closes by itself when it
+finishes and leaves QGC open, but asks first when QGC is running,
+because the link drop can hang it.
+
+By hand, the same steps:
+
+PX4, headless SIH, run from WSL with podman (set up on this PC).
+There is no simulator window: QGC's map is where the flight is watched.
+
+Start it (the first command after a reboot also starts WSL, so allow
+10-20 seconds):
+
+    wsl -d Ubuntu-24.04 -u root -- podman start px4sitl
+
+Check that it is up:
+
+    wsl -d Ubuntu-24.04 -u root -- podman ps
+
+If the container does not exist yet (first time, or after it was
+removed), create it once:
+
+    wsl -d Ubuntu-24.04 -u root -- podman run -d --name px4sitl --network=host --add-host=host.docker.internal:127.0.0.1 docker.io/px4io/px4-sitl:latest
+
+--add-host is not optional: without it the image points MAVLink at
+host.docker.internal, which resolves inside WSL only, and Windows never
+sees the packets. .wslconfig needs networkingMode=mirrored.
+
+Test the app link:
 
     PYTHON tools/sitl_check.py udp://:14540
-    PYTHON tools/sitl_flight_test.py udp://:14540 all
+
+It arms, flies 10 m up to a waypoint 30 m away, lands, and takes about
+45-50 seconds. QGC shows the same flight on its map: armed, Takeoff,
+Hold in the air, Land, then Ready again.
+
+Stop it, keeping the container for next time:
+
+    wsl -d Ubuntu-24.04 -u root -- podman stop px4sitl
+
+Remove it completely (the next start needs the podman run command):
+
+    wsl -d Ubuntu-24.04 -u root -- podman rm -f px4sitl
+
+Because sitl_flight_test.py only speaks tcp://, the full
+mission rehearsal below uses the ArduPilot route.
+
+QGroundControl can watch the same flight, and no extra link is needed: the
+image already starts PX4's GCS instance (local port 18570) aimed at port
+14550, which is where QGroundControl listens. Checked on this PC with
+QGroundControl 5.1.5: its window shows the vehicle as Ready in Hold mode,
+it holds UDP 14550 itself, and it heartbeats back to port 18570.
+
+    14540  the app             PYTHON main.py --mode real --connection udp://:14540
+    14550  QGroundControl      listens there itself, nothing to set up
+
+QGroundControl 5.1.5 is installed on this PC. Start it from the Start
+menu (type QGroundControl; a shortcut was added on this PC), or run:
+
+    "C:\Program Files\QGroundControl\bin\QGroundControl.exe"
+
+    connect    nothing to set up: with the simulator running, the status bar
+               turns Ready and the PX4 flight mode (Hold) appears a few
+               seconds later
+
+If it still says "Waiting for Vehicle Connection" after about 30 seconds,
+add the same link by hand:
+
+    1. Q icon (top left) > Application Settings > Comm Links
+    2. Add (button at the bottom of the list)
+    3. Name: PX4 SITL       Automatically Connect on Start: on
+    4. Type: UDP            Port: 14550       Target Hosts: leave empty
+    5. OK, pick the new link, then Connect
+    6. Still waiting: Disconnect and Connect again, and check that Windows
+       Firewall lets QGroundControl receive UDP 14550 on private networks
+
+Before the first real-mode flight the app needs a camera. There is no
+simulator camera, so use the stand-in - add this to .env, then restart
+the web app so it reads the change:
+
+    CAMERA_CAPTURE_COMMAND=.venv\Scripts\python.exe tools\sitl_camera.py {output}
+
+For a simulator-only rehearsal, add --sim-only to the real-mode command
+above or tick "Simulator only" on the Fly tab. It flies PX4 and saves
+photos locally, but makes no Gemini or Supabase call.
+
+Fly a mission from the web app against the simulator:
+
+    PYTHON webapp.py --lan --https
+
+Open http://127.0.0.1:8000 on this computer (the printed https address
+is for the phone lens only), then on the Fly tab:
+
+    Mode:       real
+    Connection: udp://:14540
+    route:      add at least one waypoint
+    button:     Start mission
+
+Do not run another flight at the same time: sitl_check, main.py
+--mode real and a web mission all bind UDP 14540. QGC is also a full
+ground station, so do not press buttons in it while main.py or a web
+mission is flying - two ground stations would command the same drone.
+This PC has 3.9 GB of memory and QGroundControl asks for 8, so close
+other programs and expect its map to be slow. Windows may ask to let it
+through the firewall the first time; allow it on private networks.
+
+This PC: WSL Ubuntu-24.04 with podman 4.9.3; .wslconfig has
+networkingMode=mirrored, memory=2560MB and swap=6GB. A PC restart stops
+WSL and PX4 - start PX4 again with the command above; QGC can stay open
+and reconnects when PX4 starts.
+
+If something does not work
+--------------------------
+
+"No drone answered on udp://:14540"
+    PX4 is not up yet, or another program is holding 14540. Run
+    start_sim.bat, then try again. Check:
+
+        wsl -d Ubuntu-24.04 -u root -- podman ps
+        netstat -ano | findstr :14540
+
+    If PX4 has been running for many hours, its link can go stale even
+    though the container still says Up. Restart it and try again:
+
+        wsl -d Ubuntu-24.04 -u root -- podman restart px4sitl
+
+The check stops at "FAIL: ActionError: TIMEOUT ... origin: land()"
+    The flight did land - QGC shows Land and then Ready - but MAVSDK did
+    not receive the landing acknowledgement. Seen when QGC is open and a
+    screen recorder is running too ("User callback queue slow" in the
+    log). Run the check again; if it repeats, disconnect QGC's link for
+    the length of the check. It is a load problem on this laptop, not a
+    flight problem.
+
+QGC says "Waiting for Vehicle Connection"
+    Give it about 30 seconds after PX4 starts. Then check:
+    - the container is up:  wsl -d Ubuntu-24.04 -u root -- podman ps
+    - PX4 is listening:     wsl -d Ubuntu-24.04 -u root -- ss -lun
+      (look for 18570)
+    - QGC owns the port:    netstat -ano | findstr :14550
+    - only one QGC window is open
+    - Windows Firewall allows QGC on private networks
+    - otherwise add the manual UDP link above, or Disconnect/Connect
+
+QGC hangs when the simulator link disappears
+    Stopping or removing the container while QGC is connected can freeze
+    QGC 5.1.5 (Windows logs "AppHangTransient"). Close QGC and run
+    it again with start_sim.bat. stop_sim.bat warns and asks before
+    stopping while QGC is open; add --force to skip the question.
+
+The vehicle is gone after the PC sleeps or restarts
+    WSL stops and takes PX4 with it. Run start_sim.bat again. QGC can
+    stay open - it reconnects when PX4 is back.
+
+"wsl: Failed to start the systemd user session for 'root'"
+    A harmless WSL warning. PX4 still starts; ignore it.
+
+QGC's map is slow, or its window stays blank
+    Close other programs: this PC has 3.9 GB and QGC asks for 8. Start
+    QGC again. A second copy of QGC can also fight over port 14550 -
+    close the extra one.
+
+podman says the name "px4sitl" is already in use
+    The old container still exists. Remove it with the remove option
+    of stop_sim.bat, then run it again.
 
 ArduPilot, or any simulator with a single TCP MAVLink port. The router owns
 the simulator port, the app gets 5770, the test's ground station gets 5771:
@@ -297,7 +477,8 @@ main.py
     --connection STR        udp://:14540, serial://COM3:57600, tcp://127.0.0.1:5770
     --waypoints STR         "lat,lon,height,name;lat,lon,height,name"
     --end rtl|land          fly home at the end, or land where it is
-    --dry-run               do everything except writing photos and Supabase rows
+    --dry-run               fly and identify; do not upload or write to Supabase
+    --sim-only              fly a local simulator; no Gemini, no Supabase
     --check                 test only, never flies (see section 4)
     --test-all              every file, tool and test in one go; writes nothing
     --update                check UPDATE_URL and install a newer version

@@ -101,6 +101,7 @@ class Hub:
             "message": "Ready when you are",
             "mode": None,
             "connection": None,
+            "sim_only": False,
             "started_at": None,
             "index": None,
             "total": None,
@@ -229,6 +230,7 @@ class Hub:
                 message="Starting" if job == "mission" else "Running checks",
                 mode=settings.drone_mode,
                 connection=settings.drone_connection,
+                sim_only=settings.sim_only,
                 started_at=time.time(),
                 index=None,
                 total=len(settings.waypoints) if job == "mission" else None,
@@ -400,6 +402,9 @@ def _settings_from_request(data: dict) -> Settings:
     if data.get("dry_run") is not None:
         settings.dry_run = bool(data["dry_run"])
 
+    if data.get("sim_only") is not None:
+        settings.sim_only = bool(data["sim_only"])
+
     if data.get("takeoff_altitude_m") not in (None, ""):
         try:
             altitude = float(data["takeoff_altitude_m"])
@@ -412,6 +417,7 @@ def _settings_from_request(data: dict) -> Settings:
     waypoints = data.get("waypoints")
     if waypoints:
         settings.waypoints = _parse_waypoint_payload(waypoints)
+    settings.validate_sim_only()
     return settings
 
 
@@ -472,6 +478,7 @@ def _public_settings(settings: Settings) -> dict:
         "connection": settings.drone_connection,
         "takeoff_altitude_m": settings.takeoff_altitude_m,
         "dry_run": settings.dry_run,
+        "sim_only": settings.sim_only,
         "gemini_model": settings.gemini_model,
         "photo_dir": settings.photo_dir,
         "bucket": settings.supabase_bucket,
@@ -604,11 +611,12 @@ def start_mission():
     if not hub.start("mission", settings):
         return jsonify(error="A mission is already running. Stop it first."), 409
 
+    label = "simulator only" if settings.sim_only else f"{settings.drone_mode} mode"
     hub.publish(
         {
             "kind": "status",
             "state": "starting",
-            "message": f"Starting mission ({settings.drone_mode} mode)",
+            "message": f"Starting mission ({label})",
         }
     )
     return jsonify(ok=True, mode=settings.drone_mode, waypoints=len(settings.waypoints))
@@ -690,9 +698,13 @@ def save_settings():
             updates["TAKEOFF_ALTITUDE_M"] = f"{float(data['takeoff_altitude_m']):g}"
         if data.get("dry_run") is not None:
             updates["DRY_RUN"] = "true" if data["dry_run"] else "false"
+        if data.get("sim_only") is not None:
+            updates["SIM_ONLY"] = "true" if data["sim_only"] else "false"
         if data.get("waypoints"):
             waypoints = _parse_waypoint_payload(data["waypoints"])
             updates["MISSION_WAYPOINTS"] = _serialise_waypoints(waypoints)
+        if data.get("sim_only"):
+            _settings_from_request(data)
     except (ConfigError, TypeError, ValueError) as exc:
         return jsonify(error=str(exc)), 400
 
@@ -1030,7 +1042,7 @@ def _outbox_loop() -> None:
         try:
             result = outbox.flush(_fresh_settings())
             if result["sent"]:
-                note = f"uploaded {result['sent']} sighting(s) that were waiting"
+                note = f"saved {result['sent']} sighting(s) that were waiting"
             elif result["left"] and result["errors"]:
                 note = (
                     f"{result['left']} sighting(s) still waiting: "

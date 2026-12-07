@@ -80,6 +80,22 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return raw in {"1", "true", "yes", "y", "on"}
 
 
+def is_simulator_connection(address: str) -> bool:
+    """True when a MAVSDK connection points at a simulator on this computer."""
+    scheme, separator, rest = (address or "").strip().partition("://")
+    if not separator or scheme.lower() not in {
+        "udp",
+        "udpin",
+        "udpout",
+        "tcp",
+        "tcpin",
+        "tcpout",
+    }:
+        return False
+    host = rest.rpartition(":")[0].strip("[]").lower()
+    return host in {"", "*", "0.0.0.0", "127.0.0.1", "localhost", "::1"}
+
+
 def set_env_value(name: str, value: str) -> None:
     """Put ``NAME=value`` into the .env file, replacing an existing line.
 
@@ -178,6 +194,9 @@ class Settings:
     # Safety switch for testing without writing to the cloud
     dry_run: bool = False
 
+    # Simulator rehearsal: fly the local SITL and skip Gemini/Supabase.
+    sim_only: bool = False
+
     # ------------------------------------------------------------------ #
     # Loading
     # ------------------------------------------------------------------ #
@@ -220,6 +239,7 @@ class Settings:
                 )
             ),
             dry_run=_env_bool("DRY_RUN", False),
+            sim_only=_env_bool("SIM_ONLY", False),
             mission_end=mission_end,
         )
 
@@ -229,6 +249,23 @@ class Settings:
     @property
     def is_mock(self) -> bool:
         return self.drone_mode == MODE_MOCK
+
+    def validate_sim_only(self) -> None:
+        """Refuse to call a real drone a simulator-only run."""
+        if not self.sim_only:
+            return
+        if self.drone_mode != MODE_REAL:
+            raise ConfigError(
+                "Simulator only needs DRONE_MODE=real (or --mode real), so it "
+                "can talk to PX4 with MAVSDK."
+            )
+        if not is_simulator_connection(self.drone_connection):
+            raise ConfigError(
+                "Simulator only is for a simulator on this computer, but "
+                f"DRONE_CONNECTION is {self.drone_connection!r}. Use "
+                "udp://:14540 for PX4 or tcp://127.0.0.1:5760 for ArduPilot, "
+                "or turn simulator only off to fly a real drone."
+            )
 
     def safe_summary(self) -> str:
         """A description of the run that never prints a secret."""
@@ -254,5 +291,7 @@ class Settings:
             f"  supabase key      : {mask(self.supabase_key)}",
             f"  dry run           : {self.dry_run}"
             + ("  (no data will be written to Supabase)" if self.dry_run else ""),
+            f"  simulator only    : {self.sim_only}"
+            + ("  (no Gemini or Supabase calls)" if self.sim_only else ""),
         ]
         return "\n".join(lines)

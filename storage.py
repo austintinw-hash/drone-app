@@ -129,15 +129,27 @@ class SightingStore:
         except Exception as exc:  # noqa: BLE001
             raise SupabaseSetupError(self._upload_hint(exc)) from exc
 
-        public_url = self.client.storage.from_(self.settings.supabase_bucket).get_public_url(
-            object_name
-        )
-        # supabase-py sometimes wraps the URL in quotes or a list-like string.
-        if isinstance(public_url, list):
-            public_url = public_url[0] if public_url else ""
-        public_url = str(public_url).strip().strip('"')
+        public_url = self._public_url(object_name)
         print(f"  [supabase] uploaded {photo.name} ({photo.stat().st_size / 1024:.0f} KB)", flush=True)
         return public_url
+
+    def stored_photo_url(self, photo_path: Path, waypoint_name: str) -> str | None:
+        """The URL of this photo if it is already in the bucket, else None.
+
+        A retry can find the photo an earlier attempt uploaded, whose answer
+        never arrived. Uploading it again would be an update, and the bucket's
+        policy only allows an insert, so ask instead of sending it twice.
+        """
+        object_name = self._object_name(Path(photo_path).name, waypoint_name)
+        folder, _, filename = object_name.rpartition("/")
+        try:
+            entries = self.client.storage.from_(self.settings.supabase_bucket).list(
+                path=folder
+            )
+        except Exception:  # noqa: BLE001 - not stored, or no network yet
+            return None
+        names = {str(entry.get("name")) for entry in entries or []}
+        return self._public_url(object_name) if filename in names else None
 
     # --------------------------------------------------------------- #
     #  Saving the sighting row
@@ -178,7 +190,7 @@ class SightingStore:
             return row
 
         if dedupe_by_photo_file:
-            existing = self._row_for_photo(Path(photo_path).name)
+            existing = self.row_for_photo(Path(photo_path).name)
             if existing:
                 print(
                     f"  [supabase] '{sighting.species_name}' is already saved; "
@@ -200,8 +212,12 @@ class SightingStore:
         )
         return saved
 
-    def _row_for_photo(self, filename: str) -> dict | None:
-        """The row already stored for this local photo, if there is one."""
+    def row_for_photo(self, filename: str) -> dict | None:
+        """The row already stored for this local photo, if there is one.
+
+        The waiting list asks this before a retry, so a sighting whose row was
+        written but whose answer never arrived is finished, not sent again.
+        """
         try:
             response = (
                 self.client.table(self.settings.supabase_table)
@@ -218,6 +234,16 @@ class SightingStore:
     # --------------------------------------------------------------- #
     #  Helpers
     # --------------------------------------------------------------- #
+    def _public_url(self, object_name: str) -> str:
+        """The address a browser can open for one stored photo."""
+        public_url = self.client.storage.from_(self.settings.supabase_bucket).get_public_url(
+            object_name
+        )
+        # supabase-py sometimes wraps the URL in quotes or a list-like string.
+        if isinstance(public_url, list):
+            public_url = public_url[0] if public_url else ""
+        return str(public_url).strip().strip('"')
+
     @staticmethod
     def _object_name(filename: str, waypoint_name: str) -> str:
         """Where the file lives inside the bucket, e.g. 'mission/wp-01_home.png'."""

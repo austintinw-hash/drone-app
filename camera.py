@@ -246,14 +246,14 @@ def create_camera(settings: Settings):
     if settings.is_mock:
         return MockCamera(settings, output_dir)
 
-    import os
-
     command = os.getenv("CAMERA_CAPTURE_COMMAND", "").strip()
     if not command:
         raise CameraError(
             "Real drone mode needs a way to take photos.\n"
-            "Add something like this to your .env file:\n"
-            "    CAMERA_CAPTURE_COMMAND=rpicam-still --nopreview -o {output}\n"
-            "or, to test without hardware, set DRONE_MODE=mock."
+            "For the PX4 simulator, add this to your .env file:\n"
+            "    CAMERA_CAPTURE_COMMAND=.venv\\Scripts\\python.exe tools\\sitl_camera.py {output}\n"
+            "For real hardware use rpicam-still, gphoto2, or your camera's\n"
+            "command, with {output} as the destination; or set DRONE_MODE=mock\n"
+            "to test without hardware."
         )
     return CommandCamera(settings, output_dir, command)

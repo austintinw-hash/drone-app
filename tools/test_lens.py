@@ -13,6 +13,7 @@ Proven here:
     * a published model's class list is read and shown
     * an image that is not an image, or is too big, is refused
     * "Save to survey" writes the photo, and in dry run never touches the cloud
+    * a retry finds the row it already wrote, and the photo it already uploaded
     * the old Gemini endpoint is gone, so the page cannot fall back to it
 
     .venv\\Scripts\\python.exe tools/test_lens.py
@@ -217,6 +218,45 @@ def test_duplicate_protection() -> None:
     check("the first save inserts one row", fake.inserts == 1, str(fake.inserts))
     check("a retry inserts nothing", fake.inserts == 1, str(fake.inserts))
     check("and gets the row already there", second.get("id") == first.get("id"), str(second))
+
+
+def test_stored_photo() -> None:
+    """A retry must reuse a photo that is already up, not upload it again."""
+    print("a retry reuses the photo already in the bucket")
+    from storage import SightingStore
+
+    settings = Settings(
+        gemini_api_key="test-key",
+        supabase_url="https://example.supabase.co",
+        supabase_key="test-key",
+        photo_dir=tempfile.gettempdir(),
+        dry_run=False,
+    )
+    store = SightingStore(settings)
+    folder = pathlib.Path(tempfile.gettempdir())
+
+    class Bucket:
+        def list(self, path=None):
+            if path != "mission/phone-lens":
+                return []
+            return [{"name": "20260101_120000_lens.png"}, {"name": "other.png"}]
+
+        def get_public_url(self, name):
+            return f"https://example.supabase.co/storage/v1/object/public/drone-photos/{name}"
+
+    class Storage:
+        def from_(self, bucket):
+            return Bucket()
+
+    store._client = SimpleNamespace(storage=Storage())
+    url = store.stored_photo_url(folder / "20260101_120000_lens.png", "Phone lens")
+    check(
+        "the photo already in the bucket is found",
+        str(url).endswith("/mission/phone-lens/20260101_120000_lens.png"),
+        str(url),
+    )
+    missing = store.stored_photo_url(folder / "20260101_120001_lens.png", "Phone lens")
+    check("a photo that is not there is not invented", missing is None, str(missing))
 
 
 def test_offline() -> int:
@@ -558,6 +598,9 @@ def _offline_body() -> int:
             def __init__(self, settings):
                 pass
 
+            def row_for_photo(self, filename):
+                return None
+
             def upload_photo(self, photo, mime_type, waypoint_name):
                 return "https://example.supabase.co/photo.png"
 
@@ -574,6 +617,65 @@ def _offline_body() -> int:
             "it keeps the time the sighting was found",
             bool(OnlineStore.rows and OnlineStore.rows[0].get("captured_at")),
             str(OnlineStore.rows),
+        )
+
+        print("a retry after a reply that never arrived")
+        from drone import Position
+        from vision import Sighting
+
+        staged = outbox_module.stage(
+            Sighting(
+                found=True,
+                category="plant",
+                species_name="Dandelion",
+                description="a dandelion",
+            ),
+            Position(
+                latitude_deg=47.4,
+                longitude_deg=8.5,
+                absolute_altitude_m=1.0,
+                relative_altitude_m=0.0,
+            ),
+            kept,
+            "image/png",
+            "Phone lens",
+        )
+
+        class AlreadySavedStore:
+            uploads = 0
+            saves = 0
+
+            def __init__(self, settings):
+                pass
+
+            def row_for_photo(self, filename):
+                return {"id": 7, "photo_file": filename}
+
+            def upload_photo(self, *args):
+                AlreadySavedStore.uploads += 1
+                return "https://example.supabase.co/photo.png"
+
+            def save_sighting(self, **row):
+                AlreadySavedStore.saves += 1
+                return {}
+
+        outbox_module.SightingStore = AlreadySavedStore
+        result = outbox_module.flush(live)
+        check("the retry sees the row is already saved", result["sent"] == 1, str(result))
+        check(
+            "so it does not upload the photo again",
+            AlreadySavedStore.uploads == 0,
+            str(AlreadySavedStore.uploads),
+        )
+        check(
+            "and does not insert a second row",
+            AlreadySavedStore.saves == 0,
+            str(AlreadySavedStore.saves),
+        )
+        check(
+            "the waiting record is cleared",
+            outbox_module.pending_count() == 0 and not outbox_module.is_pending(staged),
+            str(outbox_module.pending_count()),
         )
         outbox_module.SightingStore = real_store
 
@@ -925,6 +1027,7 @@ def run(argv: list[str]) -> int:
 
     test_links()
     test_duplicate_protection()
+    test_stored_photo()
     test_offline()
     test_access()
     test_phone_https()

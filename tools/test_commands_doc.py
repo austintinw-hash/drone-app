@@ -54,6 +54,8 @@ SCRIPTS: dict[str, bool] = {
 # Commands that are files rather than scripts: they only have to exist.
 LAUNCHERS = (
     "start_app.bat",
+    "start_sim.bat",
+    "stop_sim.bat",
     "build_exe.bat",
     "make_share_zip.bat",
 )

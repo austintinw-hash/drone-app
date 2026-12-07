@@ -186,9 +186,10 @@ use downloads it again.
 - **If the internet is down, the sighting still waits for you.** The photo is
   kept and one small record goes into `pending_sightings/`; the app retries by
   itself every 30 seconds (and on the next save) until Supabase takes the row.
-  Before inserting a waiting sighting it asks whether that photo file already
-  has a row, so a reply that was lost on the way back cannot become a second
-  row. Nothing is sent in dry run, and the queue survives closing the app.
+  A retry first asks whether that photo file already has a row, and reuses the
+  photo the first attempt uploaded, so a reply that was lost on the way back
+  cannot become a second row or a stuck sighting. Nothing is sent in dry run,
+  and the queue survives closing the app.
 - The model's class names become the species name in the database; the coloured
   tag (plant / animal / none) is worked out from the name, only for that column.
 
@@ -473,6 +474,21 @@ python tools/sitl_flight_test.py tcp://127.0.0.1:5760 all
 # PX4 SITL (the port the app uses by default)
 python tools/sitl_check.py udp://:14540
 ```
+
+To fly the app's whole mission against that simulator without a Gemini or
+Supabase request, add `--sim-only` (or tick **Simulator only** on the Fly tab).
+It still arms, flies the route and saves one photo per waypoint in
+`captured_photos/`, but every photo is labelled **Not identified** and the
+mission makes no Gemini or Supabase request:
+
+```bash
+python main.py --mode real --connection udp://:14540 --sim-only
+```
+
+It refuses a connection that is not a simulator on this computer
+(`udp://:14540` for PX4, or a `tcp://127.0.0.1:...` link for ArduPilot), so
+leaving a real drone's address in `.env` cannot turn it into an accidental
+real flight.
 
 Exit code 0 and a `PASS` line per check means the real flight path works. Two
 things to know:
