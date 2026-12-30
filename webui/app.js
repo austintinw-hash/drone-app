@@ -105,6 +105,7 @@
       flying: ["running", "Flying"],
       landing: ["warn", "Landing"],
       checking: ["running", "Checking"],
+      moving: ["running", "Moving drone"],
       finished: ["idle", "Finished"],
     };
     const [kind, fallback] = map[status] || ["idle", status || "Ready"];
@@ -121,6 +122,27 @@
       state.currentIndex = null;
       renderRoute();
     }
+    syncMoveButton();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Move the simulator's drone to waypoint 1                          */
+  /* ------------------------------------------------------------------ */
+  // PX4 cannot be moved while it runs, so the app starts the simulator
+  // again with waypoint 1 as its home (see sim.py). Only the simulator has
+  // a home point we may choose, hence Simulator only.
+  function syncMoveButton() {
+    const button = $("#move-drone");
+    const hint = $("#move-drone-hint");
+    if (!button || !hint) return;
+    const show = currentMode() === "real" && $("#sim-only").checked;
+    button.classList.toggle("hidden", !show);
+    hint.classList.toggle("hidden", !show);
+    if (!show) return;
+    const first = state.route[0];
+    $("#move-drone-label").textContent =
+      first && first.name ? `Move drone to ${first.name}` : "Move drone to waypoint 1";
+    button.disabled = state.running || !state.route.length;
   }
 
   /* ------------------------------------------------------------------ */
@@ -460,6 +482,7 @@
   }
 
   function updateRunHint() {
+    syncMoveButton();
     const simOnly = $("#sim-only").checked;
     const mode = simOnly
       ? "simulator only"
@@ -626,6 +649,7 @@
     $("#dry-run").disabled = box.checked;
     $("#dry-run").closest(".switch").classList.toggle("disabled", box.checked);
     if (box.checked) $("#dry-run").checked = false;
+    syncMoveButton();
     updateRunHint();
   }
 
@@ -724,6 +748,34 @@
   $("#start-stop").addEventListener("click", () => {
     if (state.running) stopMission();
     else startMission();
+  });
+
+  $("#move-drone").addEventListener("click", async (event) => {
+    if (!state.route.length) {
+      toast("Add at least one waypoint first.", true);
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await api("/api/sim/move", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: currentMode(),
+          connection: $("#connection").value.trim(),
+          sim_only: $("#sim-only").checked,
+          takeoff_altitude_m: Number($("#takeoff").value) || 10,
+          waypoints: state.route,
+        }),
+      });
+      clearLog();
+      appendLog(`Moving the drone to ${result.name} — the simulator restarts there.`);
+      pillForStatus("moving", "Moving drone");
+      setRunning(true);
+    } catch (error) {
+      toast(error.message, true);
+      button.disabled = false;
+    }
   });
 
   /* ------------------------------------------------------------------ */
@@ -971,7 +1023,9 @@
         break;
       case "status":
         pillForStatus(event.state, event.message);
-        if (["connecting", "taking off", "flying", "landing"].includes(event.state)) {
+        if (
+          ["connecting", "taking off", "flying", "landing", "moving"].includes(event.state)
+        ) {
           setRunning(true);
         }
         $("#stat-status-sub").textContent = event.message || event.state || "waiting";

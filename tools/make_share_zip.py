@@ -46,6 +46,7 @@ SHARE: tuple[str, ...] = (
     "outbox.py",
     "update.py",
     "certificate.py",
+    "sim.py",
     "VERSION",
     # the browser UI, its icon and the vendored TensorFlow.js the phone lens
     # needs (webui/vendor, ~1.7 MB)
@@ -69,6 +70,7 @@ SHARE: tuple[str, ...] = (
     "tools/sitl_flight_test.py",
     "tools/sitl_camera.py",
     "tools/sitl_check.py",
+    "tools/start_qgc.ps1",
     "tools/make_icon.py",
     "tools/make_release.py",
     # the training-photo fetcher (the photos themselves are never shared)

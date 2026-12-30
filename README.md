@@ -490,6 +490,15 @@ It refuses a connection that is not a simulator on this computer
 leaving a real drone's address in `.env` cannot turn it into an accidental
 real flight.
 
+If the simulator's home point is far from your route, press **Move drone to
+waypoint 1** on the Fly tab with **Simulator only** on. The drone would
+otherwise spend minutes flying to the first waypoint. PX4 keeps the position
+it learned at startup and cannot be moved while it runs, so the app starts the
+PX4 container again with waypoint 1 as its home (`sim.py`); the drone is
+standing there about 20 seconds later. QGroundControl 5.1.5 on Windows does
+not recover its UDP link by itself after PX4 restarts, so the app also closes
+and opens QGroundControl again when it was running.
+
 Exit code 0 and a `PASS` line per check means the real flight path works. Two
 things to know:
 
@@ -548,6 +557,8 @@ station gets `tcp://127.0.0.1:5771`.
 | [`mission.py`](mission.py) | the flight itself: connect, take off, per waypoint capture/identify/store, land - shared by both front ends |
 | `webui/` | the page you see in the browser (`index.html`, `style.css`, `app.js`) |
 | `start_app.bat` | double-click launcher for running from source |
+| `sim.py` | `Move drone` on the Fly tab: restarts PX4 with waypoint 1 as home, and restarts QGroundControl so it reconnects |
+| `tools/start_qgc.ps1` | opens QGroundControl once, or closes and opens it again with `-Restart` |
 | `make_share_zip.bat` / `tools/make_share_zip.py` | packages the shareable files into one zip - never `.env`, keys, logs or build output |
 | `paths.py` | where `.env` and photos live (works in the source tree and in the `.exe`) |
 | `build_exe.bat` / `DroneSurvey.spec` | build the standalone Windows app |

@@ -64,24 +64,21 @@ if not defined PX4_READY (
 echo         listening
 
 echo   [3/3] QGroundControl
-tasklist /FI "IMAGENAME eq QGroundControl.exe" 2>nul | %SystemRoot%\System32\findstr.exe /I /C:"QGroundControl.exe" >nul
-if not errorlevel 1 (
-    echo         already running
-) else (
-    if not exist "%QGC%" (
-        echo   !! QGroundControl is not installed at:
-        echo      %QGC%
-        goto fail
-    )
-    REM Start QGC outside this console. Anything started here is killed
-    REM when the Windows Terminal tab running this file closes.
-    powershell -NoProfile -NonInteractive -Command "$q = [char]34; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $q + '%QGC%' + $q }; if ($r.ReturnValue -ne 0) { exit 1 }" >nul 2>nul
-    if errorlevel 1 (
-        echo   !! QGroundControl could not be started automatically.
-        echo      Open it from the Start menu, then run this file again.
-        goto fail
-    )
-    echo         started
+REM tools\start_qgc.ps1 leaves a QGC that has a window alone. A QGC process
+REM that is still there without a window is closed first: it holds the
+REM single-instance lock, and the next start then says "a second instance is
+REM already running" and opens nothing. The script starts QGC outside this
+REM console too, so closing this window leaves QGC open.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\start_qgc.ps1" -Exe "%QGC%"
+if errorlevel 2 (
+    echo   !! The old QGroundControl process would not close.
+    echo      End QGroundControl in Task Manager, then run this file again.
+    goto fail
+)
+if errorlevel 1 (
+    echo   !! QGroundControl could not be started automatically.
+    echo      Install it, or open it from the Start menu, then try again.
+    goto fail
 )
 
 set "QGC_READY="

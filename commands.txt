@@ -268,6 +268,11 @@ window when it succeeds, and waits for a key only after an error
 finishes and leaves QGC open, but asks first when QGC is running,
 because the link drop can hang it.
 
+QGC is opened by tools\start_qgc.ps1. A QGC that has a window is left
+alone. A QGC process that is still there without a window - the usual
+reason the next start says "a second instance is already running" and
+nothing opens - is closed first, and then a fresh copy is started.
+
 By hand, the same steps:
 
 PX4, headless SIH, run from WSL with podman (set up on this PC).
@@ -361,6 +366,16 @@ is for the phone lens only), then on the Fly tab:
     route:      add at least one waypoint
     button:     Start mission
 
+When the route is far from the simulator's home point (47.397742,
+8.545594), do not wait for the drone to fly there. Tick "Simulator only"
+and press "Move drone to waypoint 1": the simulator starts again with
+waypoint 1 as its home, so the drone is already standing there about 20
+seconds later. PX4 cannot be moved while it runs - it keeps the position
+it learned at startup - so the container is made again. QGroundControl 5.1.5
+on Windows does not reconnect by itself after PX4 restarts, so the app closes
+and opens QGC again when it was running. If that restart fails, the log says
+so: close QGC and run start_sim.bat again.
+
 Do not run another flight at the same time: sitl_check, main.py
 --mode real and a web mission all bind UDP 14540. QGC is also a full
 ground station, so do not press buttons in it while main.py or a web
@@ -424,6 +439,12 @@ QGC's map is slow, or its window stays blank
     Close other programs: this PC has 3.9 GB and QGC asks for 8. Start
     QGC again. A second copy of QGC can also fight over port 14550 -
     close the extra one.
+
+QGC says "a second instance is already running"
+    An older QGroundControl process is still alive although its window is
+    gone, and it holds the single-instance lock. start_sim.bat closes such
+    a leftover process before it opens QGC. If the message still appears,
+    end QGroundControl in Task Manager, then run start_sim.bat again.
 
 podman says the name "px4sitl" is already in use
     The old container still exists. Remove it with the remove option

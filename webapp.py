@@ -47,6 +47,7 @@ from flask import (
 
 import access
 import outbox
+import sim
 import update
 from config import MODE_MOCK, MODE_REAL, ConfigError, Settings, set_env_value
 from lens import LensError, lens, model_file
@@ -227,7 +228,13 @@ class Hub:
                 running=True,
                 job=job,
                 status="starting",
-                message="Starting" if job == "mission" else "Running checks",
+                message=(
+                    "Starting"
+                    if job == "mission"
+                    else "Moving the drone"
+                    if job == "move"
+                    else "Running checks"
+                ),
                 mode=settings.drone_mode,
                 connection=settings.drone_connection,
                 sim_only=settings.sim_only,
@@ -289,6 +296,8 @@ class Hub:
                         should_stop=lambda: self.stop_requested,
                     )
                 )
+            elif self._job == "move":
+                self._move_drone(settings)
             else:
                 asyncio.run(run_checks(settings, emit=self.publish))
         except Exception as exc:  # noqa: BLE001 - never leave the UI spinning
@@ -301,6 +310,30 @@ class Hub:
                 self.state["running"] = False
                 self.state["job"] = ""
             self.publish({"kind": "finished", "ok": self.state["last_error"] is None})
+
+
+    # ---- moving the simulator ------------------------------------------ #
+    def _move_drone(self, settings: Settings) -> None:
+        """Start the simulator again so the drone stands at the first waypoint."""
+        latitude, longitude, _height, name = settings.waypoints[0]
+        self.publish(
+            {"kind": "status", "state": "moving", "message": f"Moving the drone to {name}"}
+        )
+        try:
+            sim.move_to(
+                latitude,
+                longitude,
+                log=lambda text: self.publish({"kind": "log", "text": text}),
+            )
+        except sim.SimulatorError as exc:
+            self.publish({"kind": "error", "text": str(exc)})
+            return
+        self.publish(
+            {"kind": "log", "text": f"  the drone is at {name}. Press Start mission."}
+        )
+        self.publish(
+            {"kind": "status", "state": "idle", "message": f"Drone is at {name}"}
+        )
 
 
 class _StdoutTee:
@@ -627,6 +660,27 @@ def stop_mission():
     if not hub.request_stop():
         return jsonify(error="Nothing is flying right now."), 409
     return jsonify(ok=True, message="Landing as soon as the current step finishes.")
+
+
+@app.post("/api/sim/move")
+def move_simulator():
+    """Put the simulator's drone at the first waypoint instead of flying there."""
+    data = request.get_json(silent=True) or {}
+    try:
+        settings = _settings_from_request(data)
+    except ConfigError as exc:
+        return jsonify(error=str(exc)), 400
+
+    if not settings.sim_only:
+        return jsonify(error="Switch on Simulator only to move the simulator drone."), 400
+    reason = sim.unsupported_reason()
+    if reason:
+        return jsonify(error=reason), 400
+
+    latitude, longitude, _height, name = settings.waypoints[0]
+    if not hub.start("move", settings):
+        return jsonify(error="Something is already running. Wait for it to finish."), 409
+    return jsonify(ok=True, latitude=latitude, longitude=longitude, name=name)
 
 
 @app.post("/api/checks")

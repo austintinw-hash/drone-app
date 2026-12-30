@@ -129,6 +129,16 @@
 
             <div class="divider"></div>
 
+            <button type="button" class="ghost wide hidden" id="move-drone">
+              <span class="btn-icon">&#8679;</span>
+              <span id="move-drone-label">Move drone to waypoint 1</span>
+            </button>
+            <p class="hint center hidden" id="move-drone-hint">
+              Starts the simulator again with waypoint 1 as its home, so the drone is
+              already there instead of flying to it. QGroundControl is restarted too
+              if it is open, so it reconnects.
+            </p>
+
             <button type="button" class="primary wide" id="start-stop">
               <span class="btn-icon">&#9654;</span>
               <span id="start-stop-label">Start mission</span>
