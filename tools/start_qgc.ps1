@@ -52,17 +52,22 @@ if ($instances.Count -gt 0) {
     foreach ($instance in $instances) {
         try { $instance.CloseMainWindow() | Out-Null } catch { }
     }
-    Start-Sleep -Milliseconds 2000
-    foreach ($instance in (Get-Qgc)) {
-        try { $instance.Kill() } catch { }
-    }
+    Start-Sleep -Milliseconds 1500
+    # A QGC that lost its MAVLink link can be slow to die, so keep asking
+    # Windows to end it for up to a minute instead of giving up after 10 s.
     $closed = $false
-    for ($i = 0; $i -lt 20; $i++) {
-        if ((Get-Qgc).Count -eq 0) {
+    for ($i = 0; $i -lt 60; $i++) {
+        $remaining = @(Get-Qgc)
+        if ($remaining.Count -eq 0) {
             $closed = $true
             break
         }
-        Start-Sleep -Milliseconds 500
+        foreach ($instance in $remaining) {
+            try {
+                Stop-Process -Id $instance.Id -Force -ErrorAction SilentlyContinue
+            } catch { }
+        }
+        Start-Sleep -Milliseconds 1000
     }
     if (-not $closed) {
         Write-Output "        !! a QGroundControl process will not close."
